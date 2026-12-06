@@ -19,9 +19,19 @@ jobs:
           - os: macos-latest
             python: "3.13"
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
+      - name: Check out the event commit
+        shell: bash
+        run: |
+          # Git must initialize the repository with the same object format as GitHub.
+          case "${#GITHUB_SHA}" in
+            40) object_format=sha1 ;;
+            64) object_format=sha256 ;;
+            *) exit 1 ;;
+          esac
+          git init --object-format="$object_format"
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
