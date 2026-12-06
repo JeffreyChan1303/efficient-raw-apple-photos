@@ -66,6 +66,10 @@ PYTHONPATH=src python3 -m efficient_raw_photos.cli scrub-local \
 The command rereads each unique HDD object and checks its size and SHA-256.
 It reports verified bytes and the zero-based manifest indices of failures.
 An incomplete check returns a nonzero exit code.
+Replace `--manifest ...` with `--all` to scan the manifests on the configured HDD.
+Shared objects are read once. An empty inventory, invalid manifest, or failed
+object check returns a nonzero exit code. This is a point-in-time check of the
+inventory read from the drive.
 
 ## What is implemented
 
@@ -79,7 +83,7 @@ An incomplete check returns a nonzero exit code.
 | S3 archive adapter | Injected client, explicit approval gate, versioning check, conditional publication, resumable uploads and replication receipts, and SHA-256 verification of exact versions |
 | Glacier prototype | Restore request, status, streamed recovery and SHA-256 verification using a pinned object version |
 | Recovery records | Replicated manifest and upload receipts on the HDD and in S3 Standard |
-| CLI | Dry-run plan, synthetic demo, local restore, and read-only HDD checks from a selected manifest |
+| CLI | Dry-run plan, synthetic demo, local restore, and read-only HDD checks across one manifest or the archive |
 
 ## Deliberate limitations
 

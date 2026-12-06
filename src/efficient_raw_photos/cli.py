@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 import subprocess
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Iterable, Optional, Sequence
 
 from .catalog import Catalog
 from .config import Config
@@ -47,25 +47,38 @@ def _load_manifest(path: Path) -> Manifest:
     return Manifest.decode(raw)
 
 
-def _scrub_manifest(store: ObjectStore, manifest: Manifest) -> dict:
+def _scrub_manifests(store: ObjectStore, manifests: Iterable[Manifest], *,
+                     archive_wide: bool) -> dict:
     objects = {}
-    for index, resource in enumerate(manifest.resources):
-        previous = objects.setdefault(resource.sha256, (index, resource))[1]
-        if previous.size != resource.size:
-            raise SafetyError("Manifest lists conflicting sizes for the same object")
+    manifests_checked = 0
+    for manifest in manifests:
+        manifests_checked += 1
+        manifest_id = manifest.identifier if archive_wide else None
+        for index, resource in enumerate(manifest.resources):
+            _, _, previous = objects.setdefault(resource.sha256, (manifest_id, index, resource))
+            if previous.size != resource.size:
+                raise SafetyError("Manifests list conflicting sizes for the same object")
+    if not objects:
+        raise SafetyError("The archive has no manifest objects to check")
 
     failures = []
     verified_bytes = 0
-    for index, resource in objects.values():
+    for manifest_id, index, resource in objects.values():
         try:
             store.verify(resource)
         except (SafetyError, OSError) as exc:
-            failures.append({"resource_index": index, "error_type": type(exc).__name__})
+            failure = {"resource_index": index, "error_type": type(exc).__name__}
+            if manifest_id is not None:
+                failure["manifest_id"] = manifest_id
+            failures.append(failure)
         else:
             verified_bytes += resource.size
-    return {"event": "local_scrub_failed" if failures else "local_scrub_verified",
-            "objects_checked": len(objects), "objects_verified": len(objects) - len(failures),
-            "bytes_verified": verified_bytes, "failures": failures}
+    result = {"event": "local_scrub_failed" if failures else "local_scrub_verified",
+              "objects_checked": len(objects), "objects_verified": len(objects) - len(failures),
+              "bytes_verified": verified_bytes, "failures": failures}
+    if archive_wide:
+        result["manifests_checked"] = manifests_checked
+    return result
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -74,6 +87,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         default="plan")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--manifest", type=Path, help="HDD manifest for restore-local or scrub-local")
+    parser.add_argument("--all", action="store_true", help="Check all archived manifests for scrub-local")
     parser.add_argument("--resource-index", type=int, help="Zero-based resource in the manifest")
     parser.add_argument("--destination", type=Path, help="New output file for restore-local")
     parser.add_argument("--restore-journal", type=Path,
@@ -81,19 +95,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.restore_journal is not None and args.command != "restore-local":
         parser.error("--restore-journal requires restore-local")
+    if args.all and args.command != "scrub-local":
+        parser.error("--all requires scrub-local")
     try:
         config = Config.load(args.config) if args.config else Config()
         if args.command == "demo":
             result = demo()
         elif args.command == "scrub-local":
-            if args.manifest is None or not config.mount_path or not config.volume_uuid:
-                parser.error("scrub-local requires configured volume and manifest")
+            if not config.mount_path or not config.volume_uuid:
+                parser.error("scrub-local requires a configured volume")
+            if args.all == (args.manifest is not None):
+                parser.error("scrub-local requires either --manifest or --all")
             if args.resource_index is not None or args.destination is not None:
                 parser.error("scrub-local checks the whole manifest without a destination")
-            manifest = _load_manifest(args.manifest)
             volume = ExternalVolume(Path(config.mount_path), config.volume_uuid, config.archive_name)
             with ObjectStore.on_volume(volume) as store:
-                result = _scrub_manifest(store, manifest)
+                manifests = store.iter_manifests() if args.all else (_load_manifest(args.manifest),)
+                result = _scrub_manifests(store, manifests, archive_wide=args.all)
             print(json.dumps(result, sort_keys=True))
             return 1 if result["failures"] else 0
         elif args.command == "restore-local":

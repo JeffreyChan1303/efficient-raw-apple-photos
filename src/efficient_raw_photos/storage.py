@@ -15,6 +15,8 @@ from typing import BinaryIO, Callable, Iterator, Optional
 from .model import Manifest, Resource, SafetyError, digest
 from .volume import ExternalVolume
 
+MAX_MANIFEST_BYTES = 64 * 1024 * 1024
+
 
 def durable(fd: int) -> None:
     os.fsync(fd)
@@ -129,6 +131,28 @@ class ObjectStore:
         data = manifest.encode()
         self.put("manifests", manifest.identifier + ".json", io.BytesIO(data),
                  manifest.identifier, len(data))
+
+    def iter_manifests(self) -> Iterator[Manifest]:
+        """Read content-addressed manifests from the pinned archive directory."""
+        directory = self._directory("manifests")
+        try:
+            for name in sorted(os.listdir(directory)):
+                if not name.endswith(".json"):
+                    continue
+                self._name(name)
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                             dir_fd=directory)
+                with os.fdopen(fd, "rb") as source:
+                    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                        raise SafetyError("Archive manifest is not a regular file")
+                    data = source.read(MAX_MANIFEST_BYTES + 1)
+                if len(data) > MAX_MANIFEST_BYTES:
+                    raise SafetyError("Archive manifest exceeds the bounded read limit")
+                if name != hashlib.sha256(data).hexdigest() + ".json":
+                    raise SafetyError("Manifest content address mismatch")
+                yield Manifest.decode(data)
+        finally:
+            os.close(directory)
 
     def verify(self, resource: Resource) -> None:
         directory = self._directory("objects")

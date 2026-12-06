@@ -430,6 +430,51 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(corrupt.read_bytes(), b"x" * self.resource.size)
             self.assertFalse(missing.exists())
 
+    def test_archive_wide_scrub_checks_inventory_and_counts_shared_bytes_once(self):
+        archive = self.root / "archive"
+        other = Manifest("synthetic:second-scrub", (self.resource,), {})
+        config = self.root / "config.json"
+        config.write_text(json.dumps({"mount_path": "/Volumes/Test", "volume_uuid": "test"}))
+        args = ["scrub-local", "--all", "--config", str(config)]
+        with ObjectStore.synthetic(archive) as store:
+            store.put_resource(self.resource, io.BytesIO(self.data))
+            store.put_manifest(self.manifest)
+            store.put_manifest(other)
+        with patch.object(ObjectStore, "on_volume",
+                          side_effect=lambda volume: ObjectStore.synthetic(archive)):
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(args), 0)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result["manifests_checked"], 2)
+                self.assertEqual(result["objects_checked"], 1)
+                self.assertEqual(result["bytes_verified"], len(self.data))
+            path = archive / "manifests" / (other.identifier + ".json")
+            path.write_bytes(b"bad inventory")
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(args), 1)
+                self.assertEqual(json.loads(output.getvalue()), {
+                    "event": "operation_failed", "error_type": "SafetyError",
+                })
+            path.unlink()
+            path.symlink_to(archive / "manifests" / (self.manifest.identifier + ".json"))
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(args), 1)
+                self.assertEqual(json.loads(output.getvalue())["event"], "operation_failed")
+
+    def test_archive_wide_scrub_does_not_report_empty_inventory_as_verified(self):
+        archive = self.root / "archive"
+        (archive / "manifests").mkdir(parents=True)
+        config = self.root / "config.json"
+        config.write_text(json.dumps({"mount_path": "/Volumes/Test", "volume_uuid": "test"}))
+        args = ["scrub-local", "--all", "--config", str(config)]
+        with patch.object(ObjectStore, "on_volume",
+                          side_effect=lambda volume: ObjectStore.synthetic(archive)):
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(args), 1)
+                self.assertEqual(json.loads(output.getvalue()), {
+                    "event": "operation_failed", "error_type": "SafetyError",
+                })
+
     def test_interrupted_cloud_download_never_publishes_destination(self):
         class BrokenBody(io.BytesIO):
             def read(self, size=-1):
