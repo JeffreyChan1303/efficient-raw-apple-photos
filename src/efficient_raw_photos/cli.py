@@ -1,0 +1,97 @@
+"""Plan, exercise the synthetic demo, or recover a selected file from the HDD."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import sqlite3
+import tempfile
+import subprocess
+from pathlib import Path
+from typing import Optional, Sequence
+
+from .catalog import Catalog
+from .config import Config
+from .model import Manifest, Resource, SafetyError, removal_recommendations
+from .recovery import restore_original
+from .restore_journal import RestoreJournal
+from .storage import ObjectStore
+from .volume import ExternalVolume
+
+
+def demo() -> dict:
+    data = (b"Synthetic media fixture; contains no personal photographs.\n" * 8192)
+    resource = Resource(hashlib.sha256(data).hexdigest(), len(data), "synthetic.bin", "original")
+    manifest = Manifest("synthetic:example", (resource,), {"synthetic": True})
+    with tempfile.TemporaryDirectory(prefix="erap-synthetic-") as directory:
+        root = Path(directory)
+        with ObjectStore.synthetic(root / "archive") as store:
+            store.put_resource(resource, io.BytesIO(data))
+            store.put_manifest(manifest)
+            store.put_resource(resource, io.BytesIO(data))
+            store.restore(resource, root / "restored.bin")
+            assert (root / "restored.bin").read_bytes() == data
+        with Catalog(root / "catalog.sqlite") as catalog:
+            count = catalog.rebuild(root / "archive" / "manifests")
+            assert len(catalog.search("synthetic:")) == 1
+        return {"event": "synthetic_demo_passed", "bytes_verified": len(data),
+                "manifests_recovered": count, "independent_backups": 0,
+                "removal_recommendations": list(removal_recommendations())}
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", nargs="?", choices=("plan", "demo", "restore-local"),
+                        default="plan")
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--manifest", type=Path, help="HDD manifest JSON for restore-local")
+    parser.add_argument("--resource-index", type=int, help="Zero-based resource in the manifest")
+    parser.add_argument("--destination", type=Path, help="New output file for restore-local")
+    parser.add_argument("--restore-journal", type=Path,
+                        help="Optional private SQLite journal for restore-local")
+    args = parser.parse_args(argv)
+    if args.restore_journal is not None and args.command != "restore-local":
+        parser.error("--restore-journal requires restore-local")
+    try:
+        config = Config.load(args.config) if args.config else Config()
+        if args.command == "demo":
+            result = demo()
+        elif args.command == "restore-local":
+            if (args.manifest is None or args.resource_index is None or args.destination is None
+                    or not config.mount_path or not config.volume_uuid):
+                parser.error("restore-local requires configured volume, manifest, resource index and destination")
+            # The explicitly selected manifest is independently checked against its content address.
+            raw = args.manifest.read_bytes()
+            expected = hashlib.sha256(raw).hexdigest()
+            if args.manifest.name != expected + ".json":
+                raise SafetyError("Manifest content address mismatch")
+            manifest = Manifest.decode(raw)
+            if not 0 <= args.resource_index < len(manifest.resources):
+                raise SafetyError("Manifest resource index out of range")
+            volume = ExternalVolume(Path(config.mount_path), config.volume_uuid, config.archive_name)
+            resource = manifest.resources[args.resource_index]
+            result = {"event": "local_restore_verified", "bytes_verified": resource.size}
+            with ObjectStore.on_volume(volume) as store:
+                if args.restore_journal is None:
+                    store.restore(resource, args.destination)
+                else:
+                    result["status"] = restore_original(
+                        resource, args.destination, store=store,
+                        journal=RestoreJournal(args.restore_journal),
+                    )
+        else:
+            result = {"event": "dry_run_plan", "dry_run": config.dry_run,
+                      "photos_access": False, "aws_access": False,
+                      "live_pipeline": "unavailable", "removal_recommendations": [],
+                      "next_step": "Run demo for a synthetic archive/restore exercise"}
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    except (SafetyError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        # Paths/metadata/credentials from exceptions are not included in logs.
+        print(json.dumps({"event": "operation_failed", "error_type": type(exc).__name__}))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

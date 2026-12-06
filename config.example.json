@@ -1,0 +1,9 @@
+{
+  "dry_run": true,
+  "photo_megapixels": 12,
+  "video_height": 1080,
+  "video_mbps": 8,
+  "volume_uuid": "",
+  "mount_path": "",
+  "archive_name": "efficient-raw-apple-photos"
+}
