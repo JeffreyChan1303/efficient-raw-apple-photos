@@ -8,12 +8,13 @@ from unittest.mock import patch
 
 try:
     import boto3
+    from botocore.exceptions import ClientError
     from botocore.response import StreamingBody
     from botocore.stub import ANY, Stubber
 except ModuleNotFoundError:
     boto3 = None
 
-from efficient_raw_photos.model import Resource, canonical
+from efficient_raw_photos.model import Resource
 from efficient_raw_photos.s3 import S3Archive, checksum
 from efficient_raw_photos.upload_journal import UploadJournal
 
@@ -74,7 +75,7 @@ class S3SdkTests(unittest.TestCase):
         self.assertEqual(self.archive.read_restored(receipt), data)
         self.stub.assert_no_pending_responses()
 
-    def test_multipart_resume_and_completion_match_the_sdk_model(self):
+    def test_multipart_create_resume_and_completion_match_the_sdk_model(self):
         data = b"abcdefgh"
         resource = Resource(hashlib.sha256(data).hexdigest(), len(data), "fixture.mov", "original")
         part_digests = [hashlib.sha256(part).digest() for part in (data[:4], data[4:])]
@@ -82,13 +83,26 @@ class S3SdkTests(unittest.TestCase):
         upload_id = "fixture-upload"
         args = self.upload_setup(resource)
         multipart = {**args, "UploadId": upload_id}
+        self.stub.add_response("create_multipart_upload", {"UploadId": upload_id}, {
+            **args, "StorageClass": "DEEP_ARCHIVE", "ServerSideEncryption": "AES256",
+            "ChecksumAlgorithm": "SHA256", "ChecksumType": "COMPOSITE",
+        })
+        self.stub.add_response("upload_part", {"ETag": '"first"', "ChecksumSHA256": first}, {
+            **multipart, "PartNumber": 1, "Body": ANY, "ContentLength": 4,
+            "ChecksumAlgorithm": "SHA256", "ChecksumSHA256": first,
+        })
+        second_part = {
+            **multipart, "PartNumber": 2, "Body": ANY, "ContentLength": 4,
+            "ChecksumAlgorithm": "SHA256", "ChecksumSHA256": second,
+        }
+        self.stub.add_client_error("upload_part", "InternalError", http_status_code=500,
+                                   expected_params=second_part)
+        self.upload_setup(resource)
         self.stub.add_response("list_parts", {
             "Parts": [{"PartNumber": 1, "Size": 4, "ChecksumSHA256": first, "ETag": '"first"'}],
         }, {**multipart, "PartNumberMarker": 0})
-        self.stub.add_response("upload_part", {"ETag": '"second"', "ChecksumSHA256": second}, {
-            **multipart, "PartNumber": 2, "Body": ANY, "ContentLength": 4,
-            "ChecksumAlgorithm": "SHA256", "ChecksumSHA256": second,
-        })
+        self.stub.add_response("upload_part", {"ETag": '"second"', "ChecksumSHA256": second},
+                               second_part)
         self.stub.add_response("complete_multipart_upload", {"VersionId": self.version}, {
             **multipart, "MultipartUpload": {"Parts": [
                 {"PartNumber": 1, "ETag": '"first"', "ChecksumSHA256": first},
@@ -102,13 +116,13 @@ class S3SdkTests(unittest.TestCase):
         }, {**args, "VersionId": self.version, "ChecksumMode": "ENABLED"})
 
         with tempfile.TemporaryDirectory() as root, patch("efficient_raw_photos.s3.PART_SIZE", 4):
-            journal = UploadJournal(Path(root) / "upload.sqlite")
-            target = canonical([self.owner, self.bucket, resource.key, resource.size, 4]).decode()
-            with journal.session() as db:
-                journal.save(db, target, upload_id)
+            journal_path = Path(root) / "upload.sqlite"
+            with self.assertRaises(ClientError):
+                self.archive.upload_multipart(resource, io.BytesIO(data), UploadJournal(journal_path))
+            journal = UploadJournal(journal_path)
             receipt = self.archive.upload_multipart(resource, io.BytesIO(data), journal)
             with journal.session() as db:
-                self.assertIsNone(journal.get(db, target))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM uploads").fetchone()[0], 0)
         self.assertEqual(receipt.version_id, self.version)
         self.stub.assert_no_pending_responses()
 
