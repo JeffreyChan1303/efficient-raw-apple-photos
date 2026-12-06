@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -213,7 +214,7 @@ class RecoveryTests(unittest.TestCase):
                 with self.assertRaises(TimeoutError):
                     replicate(store, self.cloud, manifest, journal=UploadJournal(journal_path))
 
-        with sqlite3.connect(journal_path) as db:
+        with closing(sqlite3.connect(journal_path)) as db:
             rows = db.execute(
                 "SELECT step, status, attempts, last_error, receipt, finished_at "
                 "FROM replication_steps"
