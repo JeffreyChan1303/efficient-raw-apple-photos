@@ -20,10 +20,12 @@ Optional restore journaling records requests, status observations, and
 verification evidence for HDD and S3 restores.
 The foreground `scrub-local` command checks HDD objects for one manifest or all
 manifests on the selected archive.
+CI exercises the S3 request shapes with a pinned boto3 and botocore pair,
+including multipart resume, versioned restores and recovery-record pagination.
 
 Before processing real media:
 
-- Validate multipart behavior against the installed SDK and an approved test bucket.
+- Validate multipart behavior, response headers and restores in an approved test bucket.
   Review an S3 lifecycle rule for abandoned incomplete uploads.
 - Schedule archive-wide scrubbing and add backup health expiry.
 - Enroll a real HDD by UUID; test unplug/replug, wrong volume with the same label,
