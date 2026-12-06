@@ -54,6 +54,19 @@ expected external volume, then hashes the recovered file before publishing it.
 Add `--restore-journal /path/to/private-state/restores.sqlite` to keep a local
 history of the operation and recheck the recovered file on retry.
 
+To check every original in a selected manifest, use the same config and
+manifest with `scrub-local`:
+
+```sh
+PYTHONPATH=src python3 -m efficient_raw_photos.cli scrub-local \
+  --config /path/to/config.local.json \
+  --manifest /path/to/archive/manifests/MANIFEST-SHA256.json
+```
+
+The command rereads each unique HDD object and checks its size and SHA-256.
+It reports verified bytes and the zero-based manifest indices of failures.
+An incomplete check returns a nonzero exit code.
+
 ## What is implemented
 
 | Component | Current behavior |
@@ -66,7 +79,7 @@ history of the operation and recheck the recovered file on retry.
 | S3 archive adapter | Injected client, explicit approval gate, versioning check, conditional publication, resumable uploads and replication receipts, and SHA-256 verification of exact versions |
 | Glacier prototype | Restore request, status, streamed recovery and SHA-256 verification using a pinned object version |
 | Recovery records | Replicated manifest and upload receipts on the HDD and in S3 Standard |
-| CLI | Dry-run plan, synthetic demo and explicit local restore from a selected manifest |
+| CLI | Dry-run plan, synthetic demo, local restore, and read-only HDD checks from a selected manifest |
 
 ## Deliberate limitations
 

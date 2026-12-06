@@ -18,12 +18,13 @@ Journaled replication records per-resource upload receipts and recovery record
 publication, including exact S3 versions, attempt counts, errors and timestamps.
 Optional restore journaling records requests, status observations, and
 verification evidence for HDD and S3 restores.
+The foreground `scrub-local` command checks all HDD objects in a selected manifest.
 
 Before processing real media:
 
 - Validate multipart behavior against the installed SDK and an approved test bucket.
   Review an S3 lifecycle rule for abandoned incomplete uploads.
-- Add periodic checksum scrubbing and backup health expiry.
+- Add periodic archive-wide scrubbing and backup health expiry.
 - Enroll a real HDD by UUID; test unplug/replug, wrong volume with the same label,
   full disk, sleep/wake, sudden process exit and the selected filesystem/enclosure.
 - Create reviewed IaC with versioning, IAM separation, TLS enforcement, public

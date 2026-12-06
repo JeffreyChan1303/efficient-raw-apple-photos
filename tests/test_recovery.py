@@ -390,6 +390,46 @@ class RecoveryTests(unittest.TestCase):
                     self.assertEqual(json.loads(output.getvalue())["status"], status)
         self.assertEqual(dest.read_bytes(), self.data)
 
+    def test_scrub_local_reports_missing_and_corrupt_objects_and_deduplicates(self):
+        paired = Resource(self.resource.sha256, self.resource.size, "paired.bin", "paired")
+        sidecar_data = b"sidecar"
+        sidecar = Resource(hashlib.sha256(sidecar_data).hexdigest(), len(sidecar_data),
+                           "sidecar.bin", "sidecar")
+        manifest = Manifest("synthetic:scrub", (self.resource, paired, sidecar), {})
+        archive = self.root / "archive"
+        with ObjectStore.synthetic(archive) as store:
+            store.put_resource(self.resource, io.BytesIO(self.data))
+            store.put_resource(sidecar, io.BytesIO(sidecar_data))
+            store.put_manifest(manifest)
+
+        config = self.root / "config.json"
+        config.write_text(json.dumps({"mount_path": "/Volumes/Test", "volume_uuid": "test"}))
+        path = archive / "manifests" / (manifest.identifier + ".json")
+        args = ["scrub-local", "--config", str(config), "--manifest", str(path)]
+        with patch.object(ObjectStore, "on_volume",
+                          side_effect=lambda volume: ObjectStore.synthetic(archive)):
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(args), 0)
+                self.assertEqual(json.loads(output.getvalue()), {
+                    "event": "local_scrub_verified", "objects_checked": 2, "objects_verified": 2,
+                    "bytes_verified": len(self.data) + len(sidecar_data), "failures": [],
+                })
+            corrupt = archive / self.resource.key
+            corrupt.write_bytes(b"x" * self.resource.size)
+            missing = archive / sidecar.key
+            missing.unlink()
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(args), 1)
+                self.assertEqual(json.loads(output.getvalue()), {
+                    "event": "local_scrub_failed", "objects_checked": 2, "objects_verified": 0,
+                    "bytes_verified": 0, "failures": [
+                        {"resource_index": 0, "error_type": "SafetyError"},
+                        {"resource_index": 2, "error_type": "FileNotFoundError"},
+                    ],
+                })
+            self.assertEqual(corrupt.read_bytes(), b"x" * self.resource.size)
+            self.assertFalse(missing.exists())
+
     def test_interrupted_cloud_download_never_publishes_destination(self):
         class BrokenBody(io.BytesIO):
             def read(self, size=-1):
