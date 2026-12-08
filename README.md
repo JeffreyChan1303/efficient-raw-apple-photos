@@ -121,7 +121,6 @@ Read [architecture](docs/ARCHITECTURE.md), [safety and threats](docs/SAFETY.md),
 
 Keep personal configuration, manifests, credentials, media, restored files and
 runtime databases outside Git. Review the staged file list before committing.
-The GitHub Actions test workflow runs the synthetic suite on pull requests and
-pushes to `main`. For agent-authored PRs, use a task branch and a configured
-GitHub remote with branch-write and PR access. The local execution session needs
-permission to write the repository's Git metadata to create commits.
+Run the tests locally before pushing directly to `main`. GitHub Actions runs
+the synthetic suite and offline AWS SDK tests. Use a SHA-256 clone of the
+GitHub repository for commits and pushes.

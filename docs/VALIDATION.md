@@ -36,22 +36,10 @@ real boto3/service calls, actual Photos assets and iCloud synchronization are
 was accessed. There is no scheduled process or live cloud infrastructure.
 
 The first compileall attempt used Apple's protected system cache path and failed
-on permission errors; rerunning with a project-local cache passed. Git was
-initialized by the user, but staging still failed because this session cannot
-write `.git/index.lock`. No commits were created by the agent.
+on permission errors. Rerunning with a project-local cache passed.
 
-## Initial commits once Git writes are available
+## Follow-up validation
 
-Review source and staged paths before committing. Suggested two commits:
-
-```sh
-git add .gitignore pyproject.toml config.example.json src tests
-git diff --cached --stat
-git commit -m "Build safe archival foundation with synthetic failure tests"
-git add README.md docs
-git diff --cached --stat
-git commit -m "Document safety architecture recovery and production release gates"
-```
-
-No remote push is required. These commands were not executed successfully in
-this restricted session; they are provided for the project owner.
+GitHub Actions exercises the installed AWS SDK with stubbed responses, including
+multipart creation and resume, restores of pinned versions, and pagination.
+Live service responses, physical HDD behavior, and Photos remain unverified.
