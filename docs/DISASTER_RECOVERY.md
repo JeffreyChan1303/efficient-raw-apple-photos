@@ -95,7 +95,9 @@ After explicit cost approval:
 1. Read bucket, key, version ID, full SHA-256 and length from recovery records.
 2. Request a restore for that exact version. Deep Archive supports Standard and
    Bulk; the prototype selects Bulk and a seven-day temporary availability window.
-3. Poll HEAD for completion. A request acceptance is not data availability.
+3. Poll HEAD for completion. The adapter checks the temporary copy's UTC
+   expiration before allowing a download. If S3 returns an invalid restore
+   status, the adapter stops before issuing another retrieval request.
 4. Download while the temporary copy is available, verify all bytes, and keep a
    separate durable local copy. An expired availability window requires another
    restore request. The archived object remains in Deep Archive.

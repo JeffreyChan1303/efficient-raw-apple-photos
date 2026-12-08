@@ -175,7 +175,7 @@ class MultipartTests(unittest.TestCase):
         self.assertEqual(restore_original(self.resource, path, archive=archive, record=record),
                          "restore-requested")
         self.client.objects[self.resource.key][0]["Restore"] = (
-            'ongoing-request="false", expiry-date="future"')
+            'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"')
         self.assertEqual(restore_original(self.resource, path, archive=archive, record=record),
                          "restored-from-s3")
         self.assertEqual(path.read_bytes(), self.source)

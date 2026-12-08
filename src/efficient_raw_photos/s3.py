@@ -7,6 +7,8 @@ import io
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, BinaryIO, Dict, Iterator, Optional, Tuple
 
 from .model import Resource, SafetyError, canonical
@@ -310,12 +312,23 @@ class S3Archive:
         head = self.client.head_object(**self._args(receipt.key), VersionId=receipt.version_id)
         if head.get("VersionId") != receipt.version_id:
             raise SafetyError("HEAD returned an unexpected object version")
-        status = head.get("Restore", "")
-        if 'ongoing-request="true"' in status:
+        status = head.get("Restore")
+        if status is None:
+            return "not-restored"
+        if not isinstance(status, str):
+            raise SafetyError("S3 returned an unrecognized restore status")
+        if status == 'ongoing-request="true"':
             return "pending"
-        if 'ongoing-request="false"' in status and 'expiry-date="' in status:
-            return "available"
-        return "not-restored"
+        match = re.fullmatch(r'ongoing-request="false",\s*expiry-date="([^"]+)"', status)
+        if match is None:
+            raise SafetyError("S3 returned an unrecognized restore status")
+        try:
+            expires_at = parsedate_to_datetime(match.group(1))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise SafetyError("S3 returned an invalid restore expiry date") from exc
+        if expires_at.tzinfo is None:
+            raise SafetyError("S3 restore expiry date has no timezone")
+        return "available" if expires_at > datetime.now(timezone.utc) else "not-restored"
 
     @contextmanager
     def open_restored(self, receipt: UploadReceipt) -> Iterator[BinaryIO]:

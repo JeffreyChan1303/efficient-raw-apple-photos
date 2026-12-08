@@ -104,7 +104,7 @@ class RecoveryTests(unittest.TestCase):
         receipt = recovered.receipt_for(self.resource, restarted)
         self.assertEqual(self.client.restore_requests, [(receipt.key, receipt.version_id)])
         self.client.objects[receipt.key][0]["Restore"] = (
-            'ongoing-request="false", expiry-date="future"')
+            'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"')
         self.assertEqual(restore_original(self.resource, dest, archive=restarted,
                                           record=recovered, journal=RestoreJournal(journal_path)),
                          "restored-from-s3")
@@ -334,7 +334,7 @@ class RecoveryTests(unittest.TestCase):
                                               archive=self.cloud, record=record),
                              "restore-requested")
             head, _ = self.client.objects[self.resource.key]
-            head["Restore"] = 'ongoing-request="false", expiry-date="future"'
+            head["Restore"] = 'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"'
             self.client.objects[self.resource.key] = (head, b"wrong S3 bytes")
             with self.assertRaises(SafetyError):
                 restore_original(self.resource, dest, store=store, archive=self.cloud,
@@ -485,7 +485,7 @@ class RecoveryTests(unittest.TestCase):
             record, _ = self.archive(store)
         receipt = record.uploads[0]
         self.client.objects[receipt.key][0]["Restore"] = (
-            'ongoing-request="false", expiry-date="future"')
+            'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"')
         body = BrokenBody()
         dest = self.root / "recovered.bin"
         with patch.object(self.client, "get_object", return_value={

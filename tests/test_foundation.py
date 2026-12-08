@@ -359,7 +359,7 @@ class S3Tests(unittest.TestCase):
         self.assertEqual(self.archive.restore_status(receipt), "pending")
         with self.assertRaises(SafetyError):
             self.archive.read_restored(receipt)
-        self.client.head["Restore"] = 'ongoing-request="false", expiry-date="future"'
+        self.client.head["Restore"] = 'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"'
         self.assertEqual(self.archive.read_restored(receipt), DATA)
         self.assertEqual(self.client.get_args["VersionId"], "version-1")
 
@@ -369,16 +369,43 @@ class S3Tests(unittest.TestCase):
             self.archive.request_restore(receipt)
             self.archive.request_restore(receipt)
             self.assertEqual(request.call_count, 1)
-            self.client.head["Restore"] = 'ongoing-request="false", expiry-date="future"'
+            self.client.head["Restore"] = 'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"'
             self.archive.request_restore(receipt)
             self.assertEqual(request.call_count, 1)
 
     def test_restore_corruption(self):
         receipt = self.upload()
-        self.client.head["Restore"] = 'ongoing-request="false", expiry-date="future"'
+        self.client.head["Restore"] = 'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"'
         self.client.data = b"corrupted"
         with self.assertRaises(SafetyError):
             self.archive.read_restored(receipt)
+
+    def test_expired_restore_requires_a_new_request_for_the_same_version(self):
+        receipt = self.upload()
+        self.client.head["Restore"] = 'ongoing-request="false", expiry-date="Wed, 07 Nov 2012 00:00:00 GMT"'
+        self.assertEqual(self.archive.restore_status(receipt), "not-restored")
+        with patch.object(self.client, "get_object", wraps=self.client.get_object) as download:
+            with self.assertRaises(SafetyError):
+                self.archive.read_restored(receipt)
+            download.assert_not_called()
+        self.archive.request_restore(receipt)
+        self.assertEqual(self.client.restore_args["VersionId"], receipt.version_id)
+        self.assertEqual(self.archive.restore_status(receipt), "pending")
+
+    def test_unrecognized_restore_header_cannot_trigger_a_paid_request(self):
+        receipt = self.upload()
+        for header in (
+            'ongoing-request="false"',
+            'ongoing-request="false", expiry-date="unknown"',
+            'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00"',
+            'unexpected="true", ongoing-request="true"',
+        ):
+            with self.subTest(header=header):
+                self.client.head["Restore"] = header
+                with patch.object(self.client, "restore_object") as request:
+                    with self.assertRaises(SafetyError):
+                        self.archive.request_restore(receipt)
+                    request.assert_not_called()
 
     def test_large_upload_blocked_before_network(self):
         with patch("efficient_raw_photos.s3.MAX_SINGLE_PUT", 1):

@@ -67,7 +67,7 @@ class S3SdkTests(unittest.TestCase):
         })
         self.archive.request_restore(receipt)
         self.stub.add_response("head_object", {
-            "VersionId": self.version, "Restore": 'ongoing-request="false", expiry-date="fixture"',
+            "VersionId": self.version, "Restore": 'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"',
         }, pinned)
         self.stub.add_response("get_object", {
             "VersionId": self.version, "Body": StreamingBody(io.BytesIO(data), len(data)),
