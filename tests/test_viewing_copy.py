@@ -41,10 +41,8 @@ class ViewingCopyTests(unittest.TestCase):
         self.encoder_error = False
         self.change_source = False
         self.output_conflict = False
-        self.mock_encoder = Path("/bin/sh")
         for fake in [
-            patch.object(viewing_copy, "_AVCONVERT", self.mock_encoder),
-            patch.object(viewing_copy.shutil, "which", return_value="/tools/ffprobe"),
+            patch.object(viewing_copy.shutil, "which", side_effect=lambda tool: f"/tools/{tool}"),
             patch.object(viewing_copy.subprocess, "run", side_effect=self.run_tool),
         ]:
             fake.start()
@@ -54,11 +52,11 @@ class ViewingCopyTests(unittest.TestCase):
         if args[0] == "/tools/ffprobe":
             metadata = self.original_metadata if Path(args[-1]) == self.source else self.viewing_metadata
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(metadata).encode())
-        self.assertEqual(args[0], str(self.mock_encoder))
-        self.assertIn("--disableMetadataFilter", args)
-        self.assertIn("PresetHEVC1920x1080", args)
-        self.assertNotIn("--replace", args)
-        Path(args[args.index("--output") + 1]).write_bytes(b"synthetic HEVC")
+        self.assertEqual(args[0], "/tools/ffmpeg")
+        self.assertIn("-map_metadata", args)
+        self.assertIn("hvc1", args)
+        self.assertIn("-n", args)
+        Path(args[-1]).write_bytes(b"synthetic HEVC")
         if self.encoder_error:
             raise subprocess.CalledProcessError(1, args)
         if self.change_source:
@@ -93,7 +91,7 @@ class ViewingCopyTests(unittest.TestCase):
             viewing_copy.create_viewing_copy(self.source, self.destination)
 
         def encode(source, output, table, encoder):
-            self.assertEqual((source, table, encoder), (self.source, lut, "/tools/ffprobe"))
+            self.assertEqual((source, table, encoder), (self.source, lut, "/tools/ffmpeg"))
             output.write_bytes(b"synthetic converted HEVC")
 
         with patch.object(viewing_copy, "_encode_apple_log", side_effect=encode) as encoder:
@@ -188,8 +186,8 @@ class ViewingCopyTests(unittest.TestCase):
 
 @unittest.skipUnless(
     os.environ.get("ERAP_RUN_MACOS_MEDIA_TESTS") == "1"
-    and viewing_copy._AVCONVERT.is_file() and shutil.which("ffmpeg") and shutil.which("ffprobe"),
-    "requires an explicit native media test run with avconvert, ffmpeg and ffprobe",
+    and shutil.which("ffmpeg") and shutil.which("ffprobe"),
+    "requires an explicit media test run with ffmpeg and ffprobe",
 )
 class NativeViewingCopyTest(unittest.TestCase):
     def test_generated_prores_to_hevc(self):
@@ -201,6 +199,7 @@ class NativeViewingCopyTest(unittest.TestCase):
                  "-i", "testsrc2=size=1920x1080:rate=24:duration=2", "-c:v", "prores_ks",
                  "-pix_fmt", "yuv422p10le", "-color_primaries", "bt709",
                  "-color_trc", "bt709", "-colorspace", "bt709", "-threads", "2",
+                 "-bsf:v", "prores_metadata=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                  "-movflags", "use_metadata_tags",
                  "-metadata", "com.apple.quicktime.creationdate=2018-04-05T16:05:01-0400",
                  "-metadata", "com.apple.quicktime.location.ISO6709=+42.0123-071.0345/", str(source)],

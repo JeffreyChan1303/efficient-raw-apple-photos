@@ -36,8 +36,9 @@ inventory and the column headers to sort it. Select a video to see its record
 IDs and playback when a viewing copy is available. To discover S3 recovery
 records, add `--s3-bucket BUCKET --s3-owner ACCOUNT_ID --allow-s3-read` with
 read-only AWS credentials and boto3 installed. Use `--aws-profile PROFILE` if
-your archive has a dedicated profile. The dashboard reads recovery records once
-at startup. Receipts show recorded versions. They do not verify current S3
+your archive has a dedicated profile. Reload the dashboard to pick up newly
+archived local files. The dashboard reads S3 recovery records once at startup.
+Receipts show recorded versions. They do not verify current S3
 availability or request a restore.
 
 For playback, pass `--viewing-dir /path/to/viewing-copies`. The server plays

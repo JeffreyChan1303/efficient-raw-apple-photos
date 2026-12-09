@@ -139,7 +139,10 @@ class ObjectStore:
 
     def iter_manifests(self) -> Iterator[Manifest]:
         """Read content-addressed manifests from the pinned archive directory."""
-        directory = self._directory("manifests")
+        try:
+            directory = self._directory("manifests")
+        except FileNotFoundError:
+            return
         try:
             for name in sorted(os.listdir(directory)):
                 if not name.endswith(".json"):

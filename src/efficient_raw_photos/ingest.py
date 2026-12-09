@@ -15,6 +15,7 @@ from .storage import ObjectStore
 
 ORIGINAL_EXTENSIONS = frozenset({".dng", ".mov"})
 SIDECAR_EXTENSION = ".xmp"
+VIDEO_EXTENSIONS = frozenset({".mov", ".mp4", ".m4v"})
 Fingerprint = Tuple[int, int, int, int, int]
 
 
@@ -78,28 +79,27 @@ def _groups(names: List[str]) -> Tuple[List[Tuple[str, ...]], Tuple[str, ...]]:
     return accepted, tuple(sorted(skipped))
 
 
+def _manifest(directory: int, group: Tuple[str, ...], snapshots: Dict[str, Fingerprint]) -> Manifest:
+    resources = []
+    for index, name in enumerate(group):
+        with _open_source(directory, name, snapshots[name]) as source:
+            sha256, size = digest(source)
+        if size == 0:
+            raise SafetyError("An export original or sidecar is empty")
+        resources.append(Resource(sha256, size, name, "xmp" if index else "original"))
+    original = resources[0]
+    identifier = hashlib.sha256(canonical([original.original_name, original.sha256])).hexdigest()
+    return Manifest("folder-export:" + identifier, tuple(resources), {"source": "folder-export"})
+
+
 def _inventory(directory: int) -> Tuple[IngestPlan, Fingerprint, Dict[str, Fingerprint]]:
     folder_state = _fingerprint(os.fstat(directory))
     groups, skipped_names = _groups(os.listdir(directory))
     snapshots = {name: _source_fingerprint(directory, name)
                  for group in groups for name in group}
-    manifests = []
-    for group in groups:
-        resources = []
-        for index, name in enumerate(group):
-            with _open_source(directory, name, snapshots[name]) as source:
-                sha256, size = digest(source)
-            if size == 0:
-                raise SafetyError("An export original or sidecar is empty")
-            resources.append(Resource(sha256, size, name, "xmp" if index else "original"))
-        original = resources[0]
-        identifier = hashlib.sha256(canonical([original.original_name, original.sha256])).hexdigest()
-        manifests.append(Manifest("folder-export:" + identifier, tuple(resources), {
-            "source": "folder-export",
-        }))
-
+    manifests = tuple(_manifest(directory, group, snapshots) for group in groups)
     _check_snapshot(directory, folder_state, snapshots)
-    return IngestPlan(tuple(manifests), skipped_names), folder_state, snapshots
+    return IngestPlan(manifests, skipped_names), folder_state, snapshots
 
 
 def _check_snapshot(directory: int, folder_state: Fingerprint,
@@ -118,6 +118,37 @@ def plan_ingest(folder: Path) -> IngestPlan:
         return plan
 
 
+def _store_resources(directory: int, store: ObjectStore, manifest: Manifest,
+                     snapshots: Dict[str, Fingerprint]) -> None:
+    for resource in manifest.resources:
+        name = resource.original_name
+        with _open_source(directory, name, snapshots[name]) as source:
+            store.put_resource(resource, source)
+
+
+def archive_video(source: Path, store: ObjectStore) -> Manifest:
+    """Archive one explicitly selected video and its matching XMP sidecar, if present."""
+    if source.suffix.lower() not in VIDEO_EXTENSIONS:
+        raise SafetyError("Choose a MOV, MP4 or M4V video")
+    with _open_folder(source.parent) as directory:
+        if os.path.samestat(os.fstat(directory), os.fstat(store.fd)):
+            raise SafetyError("The export folder and archive directory must differ")
+        folder_state = _fingerprint(os.fstat(directory))
+        stem = unicodedata.normalize("NFC", source.stem).casefold()
+        sidecars = tuple(name for name in os.listdir(directory)
+                         if Path(name).suffix.lower() == SIDECAR_EXTENSION
+                         and unicodedata.normalize("NFC", Path(name).stem).casefold() == stem)
+        if len(sidecars) > 1:
+            raise SafetyError("The video has multiple matching XMP sidecars")
+        group = (source.name, *sidecars)
+        snapshots = {name: _source_fingerprint(directory, name) for name in group}
+        manifest = _manifest(directory, group, snapshots)
+        _store_resources(directory, store, manifest, snapshots)
+        _check_snapshot(directory, folder_state, snapshots)
+        store.put_manifest(manifest)
+        return manifest
+
+
 def archive_ingest(folder: Path, store: ObjectStore) -> IngestPlan:
     """Copy verified resources, then publish their portable manifests."""
     with _open_folder(folder) as directory:
@@ -127,10 +158,7 @@ def archive_ingest(folder: Path, store: ObjectStore) -> IngestPlan:
         if not plan.manifests:
             raise SafetyError("The export folder contains no supported originals")
         for manifest in plan.manifests:
-            for resource in manifest.resources:
-                name = resource.original_name
-                with _open_source(directory, name, snapshots[name]) as source:
-                    store.put_resource(resource, source)
+            _store_resources(directory, store, manifest, snapshots)
 
         # Publish the inventory after every copied resource and source snapshot passes.
         _check_snapshot(directory, folder_state, snapshots)

@@ -51,9 +51,42 @@ same staging option with `scrub-local` and `restore-local`, and point the
 private dashboard at that directory with `--archive-dir`. Staging reports zero
 independent backups.
 
-## Generate a viewing copy
+## Archive one video and prepare it for iPhone
 
-On macOS, with `ffprobe` on your PATH, select a single Rec. 709 SDR video and
+Export or copy the original video to the Mac first. Create a local directory for
+viewing copies, then run this command with your external archive configuration.
+For a trial, substitute an existing `--staging-dir /path/to/staging` directory.
+
+```sh
+PYTHONPATH=src python3 -m efficient_raw_photos.cli archive-video \
+  --source-video /path/to/export/original.mov \
+  --config /path/to/config.local.json --viewing-dir /path/to/viewing-copies
+```
+
+`archive-video` verifies the original MOV, MP4, or M4V and any matching XMP
+sidecar before encoding. The JSON result includes the manifest ID and resource
+index for recovery. If conversion fails, the result still identifies the
+verified archive. Fix the reported issue and retry with the same arguments.
+Once a viewing copy exists, the encoder refuses to overwrite it.
+
+Open the [private dashboard](web/README.md#personal-archive) with your archive
+and viewing directories. Reload the page after archiving. Select the video,
+download the viewing copy, and AirDrop it to your iPhone. Save it in Photos and verify playback,
+capture date, and location before making any changes to your library.
+
+Recover the full-resolution original to a new path using the reported manifest
+ID in the archive's `manifests/` directory. Use the same archive configuration
+or staging directory from the first command.
+
+```sh
+PYTHONPATH=src python3 -m efficient_raw_photos.cli restore-local \
+  --config /path/to/config.local.json --manifest /archive/manifests/MANIFEST_ID.json \
+  --resource-index 0 --destination /path/to/restored.mov
+```
+
+### Viewing copy formats and standalone conversion
+
+With `ffmpeg` and `ffprobe` on your PATH, select a single Rec. 709 SDR video and
 a new output path in an existing directory:
 
 ```sh
@@ -62,14 +95,15 @@ PYTHONPATH=src python3 -m efficient_raw_photos.cli viewing-copy \
   --destination /path/to/viewing/viewing-copy.mov
 ```
 
-The command uses the system HEVC encoder. It publishes only a smaller file
+The command uses FFmpeg's HEVC encoder. It publishes only a smaller file
 that passes read-back checks for orientation, duration, audio channel count, and
 supported date and GPS tags. The JSON report identifies which capture tags
 were verified in the files. Inspect the imported copy's Info panel on the
 iPhone to verify how Photos read those tags and observe Featured Photos or
 Memories with the originals still present.
 
-For first-generation Apple Log ProRes, pass
+For first-generation Apple Log ProRes, pass the following option to either
+`archive-video` or `viewing-copy`:
 `--apple-log-lut /path/to/AppleLogToRec709.cube` and supply the matching
 Apple Log to Rec. 709 LUT. This path requires `ffmpeg`, `ffprobe`, and the
 macOS Swift toolchain. It checks the source's Apple Log marker and publishes
@@ -82,7 +116,7 @@ The CLI verifies the source against that manifest before naming the copy by
 its original SHA-256. Pass the same viewing directory to the dashboard.
 
 On a Mac with `ffmpeg` and `ffprobe`, the optional encoding test generates a
-ProRes clip with synthetic metadata and sends it through the system encoder:
+ProRes clip with synthetic metadata and encodes a viewing copy:
 
 ```sh
 ERAP_RUN_MACOS_MEDIA_TESTS=1 PYTHONPATH=src python3 -m unittest discover -s tests -p test_viewing_copy.py

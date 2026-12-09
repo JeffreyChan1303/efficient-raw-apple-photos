@@ -1,4 +1,4 @@
-"""Generate a smaller, explicitly checked HEVC movie with the macOS encoder."""
+"""Generate a smaller, explicitly checked HEVC movie."""
 from __future__ import annotations
 
 import json
@@ -24,7 +24,6 @@ _ISO6709 = re.compile(
 )
 _QUICKTIME_DATE = "com.apple.quicktime.creationdate"
 _QUICKTIME_LOCATION = "com.apple.quicktime.location.iso6709"
-_AVCONVERT = Path("/usr/bin/avconvert")
 _APPLE_LOG = "com.apple.rec2020.apple-log"
 _LOG_PROBE = """
 import AVFoundation
@@ -177,6 +176,10 @@ def _encode_apple_log(source: Path, output: Path, lut: Path, ffmpeg: str) -> Non
         "scale=out_color_matrix=bt709:in_range=pc:out_range=tv,format=yuv420p,"
         "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
     )
+    _encode_hevc(source, output, ffmpeg, filters)
+
+
+def _encode_hevc(source: Path, output: Path, ffmpeg: str, filters: str) -> None:
     subprocess.run(
         [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
          "-protocol_whitelist", "file", "-noautorotate", "-i", str(source),
@@ -186,7 +189,7 @@ def _encode_apple_log(source: Path, output: Path, lut: Path, ffmpeg: str) -> Non
          "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709",
          "-color_range", "tv", "-tag:v", "hvc1", "-c:a", "aac", "-b:a", "192k",
          "-movflags", "+faststart+use_metadata_tags", str(output)],
-        cwd=workspace, check=True, capture_output=True,
+        cwd=output.parent, check=True, capture_output=True,
     )
 
 
@@ -202,12 +205,9 @@ def create_viewing_copy(source: Path, destination: Path, *,
         raise SafetyError("Choose a regular source video file")
     if os.path.lexists(destination):
         raise FileExistsError(destination)
-    ffprobe = shutil.which("ffprobe")
-    ffmpeg = shutil.which("ffmpeg") if apple_log_lut is not None else None
-    if apple_log_lut is not None and (ffprobe is None or ffmpeg is None):
-        raise SafetyError("Apple Log conversion requires ffmpeg and ffprobe on PATH")
-    if apple_log_lut is None and (ffprobe is None or not _AVCONVERT.is_file()):
-        raise SafetyError("Viewing copies require macOS avconvert and ffprobe on PATH")
+    ffprobe, ffmpeg = shutil.which("ffprobe"), shutil.which("ffmpeg")
+    if ffprobe is None or ffmpeg is None:
+        raise SafetyError("Viewing copies require ffmpeg and ffprobe on PATH")
 
     if expected_sha256 is not None:
         fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -227,11 +227,7 @@ def create_viewing_copy(source: Path, destination: Path, *,
                 if apple_log_lut is not None:
                     _encode_apple_log(source, output, apple_log_lut.absolute(), ffmpeg)
                 else:
-                    subprocess.run(
-                        [str(_AVCONVERT), "--source", str(source), "--preset", "PresetHEVC1920x1080",
-                         "--output", str(output), "--disableMetadataFilter"],
-                        check=True, capture_output=True,
-                    )
+                    _encode_hevc(source, output, ffmpeg, "scale=out_range=tv,format=yuv420p")
             except subprocess.SubprocessError as exc:
                 raise SafetyError("The HEVC conversion tools failed") from exc
             output_info = output.lstat()

@@ -14,13 +14,13 @@ from pathlib import Path
 from typing import Iterable
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from efficient_raw_photos.model import Manifest, Resource
+from efficient_raw_photos.ingest import VIDEO_EXTENSIONS
+from efficient_raw_photos.model import Manifest, Resource, SafetyError
 from efficient_raw_photos.recovery import RecoveryRecord, discover_recovery_records
 from efficient_raw_photos.s3 import S3Archive, UploadReceipt
 from efficient_raw_photos.storage import ObjectStore
 
 ROOT = Path(__file__).resolve().parent
-VIDEO_EXTENSIONS = {".mov", ".mp4", ".m4v"}
 
 
 @dataclass(frozen=True)
@@ -225,8 +225,8 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, videos, demo, viewing_dir, **kwargs):
-        self.videos, self.demo, self.viewing_dir = videos, demo, viewing_dir
+    def __init__(self, *args, load_videos, demo, viewing_dir, **kwargs):
+        self.load_videos, self.demo, self.viewing_dir = load_videos, demo, viewing_dir
         super().__init__(*args, **kwargs)
 
     def log_message(self, *_args):
@@ -252,7 +252,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if request.path == "/styles.css":
             self.respond((ROOT / "styles.css").read_bytes(), "text/css; charset=utf-8")
             return
-        ids = {video.resource.sha256 for video in self.videos}
+        try:
+            videos = self.load_videos()
+        except (OSError, SafetyError):
+            self.send_error(503, "Unable to read the local archive")
+            return
+        ids = {video.resource.sha256 for video in videos}
         if request.path == "/":
             params = parse_qs(request.query)
             query = params.get("q", [""])[0][:200]
@@ -263,7 +268,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     if size is not None:
                         viewing_sizes[identifier] = size
             page = render(
-                self.videos, query, self.demo, viewing_sizes,
+                videos, query, self.demo, viewing_sizes,
                 collection=params.get("collection", ["all"])[0],
                 sort=params.get("sort", ["name"])[0],
                 descending=params.get("direction", ["asc"])[0] == "desc",
@@ -274,7 +279,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         download = re.fullmatch(r"/download/([a-f0-9]{64}:[0-9]+)", request.path)
         if download and self.viewing_dir is not None:
-            video = next((item for item in self.videos if item.identifier == download[1]), None)
+            video = next((item for item in videos if item.identifier == download[1]), None)
             if video is not None:
                 name = Path(video.resource.original_name).stem + "-viewing.mov"
                 self.send_video(self.viewing_dir / f"{video.resource.sha256}.mov", filename=name)
@@ -340,8 +345,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 pass
 
 
-def create_server(port, videos, *, demo=False, viewing_dir=None):
-    handler = partial(DashboardHandler, videos=videos, demo=demo, viewing_dir=viewing_dir)
+def create_server(port, videos=(), *, demo=False, viewing_dir=None, archive_dir=None, records=()):
+    initial_videos = inventory(records=records) if records else videos
+
+    def load_videos():
+        if archive_dir is None:
+            return initial_videos
+        with ObjectStore.in_staging_directory(archive_dir) as store:
+            return inventory(store.iter_manifests(), records)
+
+    handler = partial(DashboardHandler, load_videos=load_videos, demo=demo, viewing_dir=viewing_dir)
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
@@ -363,11 +376,9 @@ def main():
         parser.error("--demo uses generated inventory only")
     if not (args.demo or args.archive_dir or cloud):
         parser.error("choose --demo, --archive-dir, or an approved S3 inventory")
-    manifests = ()
     if args.archive_dir:
-        fd = os.open(args.archive_dir, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
-        with ObjectStore(fd) as store:
-            manifests = tuple(store.iter_manifests())
+        with ObjectStore.in_staging_directory(args.archive_dir):
+            pass
     records = ()
     if cloud:
         try:
@@ -377,8 +388,9 @@ def main():
         with boto3.Session(profile_name=args.aws_profile).client("s3") as client:
             archive = S3Archive(client, args.s3_bucket, args.s3_owner, approved=True)
             records = tuple(discover_recovery_records(archive))
-    videos = demo_inventory() if args.demo else inventory(manifests, records)
-    with create_server(args.port, videos, demo=args.demo, viewing_dir=args.viewing_dir) as server:
+    videos = demo_inventory() if args.demo else ()
+    with create_server(args.port, videos, demo=args.demo, viewing_dir=args.viewing_dir,
+                       archive_dir=args.archive_dir, records=records) as server:
         print(f"Private dashboard: http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()

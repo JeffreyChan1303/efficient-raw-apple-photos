@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from efficient_raw_photos.cli import main
+from efficient_raw_photos.model import SafetyError
 from efficient_raw_photos.s3 import S3Archive
 from efficient_raw_photos.storage import ObjectStore
 from efficient_raw_photos.viewing_copy import ViewingCopyResult
@@ -69,6 +70,49 @@ class MvpCliTests(unittest.TestCase):
             "event": "viewing_copy_created", "original_bytes": 400, "viewing_bytes": 100,
             "capture_date_verified": True, "location_verified": False,
         })
+
+    def test_archive_video_verifies_original_and_sidecar_before_conversion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, stage, viewing = (root / name for name in ("export", "stage", "viewing"))
+            for folder in (source, stage, viewing):
+                folder.mkdir()
+            video = source / "clip.MP4"
+            original = b"generated original video"
+            video.write_bytes(original)
+            (source / "clip.XMP").write_bytes(b"<fixture/>")
+            (source / "different.mov").write_bytes(b"not selected")
+            options = ("archive-video", "--source-video", str(video), "--staging-dir", str(stage),
+                       "--viewing-dir", str(viewing))
+
+            with patch("efficient_raw_photos.cli.create_viewing_copy",
+                       side_effect=SafetyError("Unsupported color profile")):
+                status, failed = self.run_command(*options)
+            self.assertEqual(status, 1)
+            self.assertEqual(failed["event"], "original_archived_viewing_copy_failed")
+            self.assertEqual(failed["resources_verified"], 2)
+            self.assertEqual(list(viewing.iterdir()), [])
+
+            manifest = stage / "manifests" / (failed["manifest_id"] + ".json")
+            restored = root / "restored.mp4"
+            status, _ = self.run_command("restore-local", "--staging-dir", str(stage),
+                                         "--manifest", str(manifest), "--resource-index", "0",
+                                         "--destination", str(restored))
+            self.assertEqual(status, 0)
+            self.assertEqual(restored.read_bytes(), original)
+            self.assertEqual(video.read_bytes(), original)
+
+            with patch("efficient_raw_photos.cli.create_viewing_copy",
+                       return_value=ViewingCopyResult(len(original), 8, True, False)) as encode:
+                status, result = self.run_command(*options)
+            self.assertEqual(status, 0)
+            self.assertEqual(result["event"], "video_archived")
+            self.assertEqual(result["manifest_id"], failed["manifest_id"])
+            self.assertEqual(len(list((stage / "manifests").iterdir())), 1)
+            digest = hashlib.sha256(original).hexdigest()
+            self.assertEqual(result["viewing_file"], f"{digest}.mov")
+            encode.assert_called_once_with(video, viewing / f"{digest}.mov",
+                                           expected_sha256=digest, apple_log_lut=None)
 
     def test_staging_can_replicate_and_restore_through_the_cloud_cli(self):
         with tempfile.TemporaryDirectory() as directory:

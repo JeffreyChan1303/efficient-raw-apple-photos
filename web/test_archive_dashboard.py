@@ -1,11 +1,15 @@
 import http.client
+import io
 import tempfile
 import threading
 import unittest
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 
 from archive_dashboard import create_server, demo_inventory
+from efficient_raw_photos.model import Manifest, Resource
+from efficient_raw_photos.storage import ObjectStore
 
 
 class DashboardTests(unittest.TestCase):
@@ -18,7 +22,10 @@ class DashboardTests(unittest.TestCase):
         self.file = self.viewing_dir / f"{self.video.resource.sha256}.mov"
         self.media_url = f"/viewing/{self.file.name}"
         self.file.write_bytes(b"abcdefgh")
-        self.server = create_server(0, videos, demo=True, viewing_dir=self.viewing_dir)
+        self.start_server(videos, demo=True, viewing_dir=self.viewing_dir)
+
+    def start_server(self, *args, **options):
+        self.server = create_server(0, *args, **options)
         self.addCleanup(self.server.server_close)
         worker = threading.Thread(target=self.server.serve_forever, daemon=True)
         worker.start()
@@ -79,3 +86,19 @@ class DashboardTests(unittest.TestCase):
         self.assertLess(body.index(b"Coastline.mov"), body.index(b"City at dusk.mov"))
         self.assertIn(b"<h2>Coastline.mov</h2>", body)
         self.assertNotIn(b"Weekend hike.mov", body)
+
+    def test_local_inventory_picks_up_a_new_archive_without_restarting(self):
+        archive_dir = self.viewing_dir / "archive"
+        archive_dir.mkdir()
+        self.start_server(archive_dir=archive_dir, viewing_dir=self.viewing_dir)
+        self.assertIn(b"0 of 0 videos", self.get("/")[2])
+        data = b"test archive original"
+        resource = Resource(sha256(data).hexdigest(), len(data), "Recorded.mov", "original")
+        with ObjectStore.in_staging_directory(archive_dir) as store:
+            store.put_resource(resource, io.BytesIO(data))
+            store.put_manifest(Manifest("demo:recorded", (resource,), {}))
+        (self.viewing_dir / f"{resource.sha256}.mov").write_bytes(b"preview")
+        status, _, body = self.get("/?collection=viewing")
+        self.assertEqual(status, 200)
+        self.assertIn(b"<h2>Recorded.mov</h2>", body)
+        self.assertIn(b"Download viewing copy", body)
