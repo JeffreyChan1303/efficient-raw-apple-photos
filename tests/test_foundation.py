@@ -52,6 +52,24 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(len(list((self.root / "archive/objects").iterdir())), 1)
         self.assertEqual(len(list((self.root / "archive/manifests").iterdir())), 1)
 
+    def test_existing_object_retry_syncs_archive_and_object_directories(self):
+        self.put()
+        archive = self.root / "archive"
+        target = archive / "objects" / RESOURCE.sha256
+        inode = target.stat().st_ino
+        sync = os.fsync
+        for path in (archive, target.parent):
+            with self.subTest(directory=path.name):
+                def fail_at_directory(fd):
+                    if os.path.samestat(os.fstat(fd), path.stat()):
+                        raise OSError(errno.EIO, "simulated directory sync failure")
+                    sync(fd)
+                with patch("efficient_raw_photos.storage.os.fsync", side_effect=fail_at_directory):
+                    with self.assertRaises(OSError):
+                        self.put()
+                self.put()
+                self.assertEqual(target.stat().st_ino, inode)
+
     def test_corrupt_existing_object_is_never_overwritten(self):
         self.put()
         target = self.root / "archive/objects" / RESOURCE.sha256

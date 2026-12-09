@@ -20,3 +20,5 @@ In early interviews, ask creators to walk through their last large capture,
 what they kept, and how they would recover it today. Measure who joins the
 waitlist, finishes a pilot restore, and comes back with a second capture.
 Keep current support, roadmap items, and iPhone import limitations explicit.
+
+Use the [one-video pilot](PILOT.md) for the interview and acceptance checks.

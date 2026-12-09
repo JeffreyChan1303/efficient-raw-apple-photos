@@ -15,7 +15,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
-from typing import Iterable
+from typing import Callable, Iterable
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from efficient_raw_photos.ingest import VIDEO_EXTENSIONS
@@ -111,14 +111,14 @@ def _viewing_size(path: Path) -> int | None:
     return None
 
 
-def _details(video: Video, viewing_size: int | None, can_restore: bool) -> str:
+def _details(video: Video, viewing_size: int | None, local_status: str | None) -> str:
     resource = video.resource
     name = escape(resource.original_name)
     preview = (
         f'<video controls preload="none" aria-label="Viewing copy of {name}" '
         f'src="/viewing/{resource.sha256}.mov"></video>'
         f'<div class="viewing-handoff"><a href="/download/{video.identifier}">Download viewing copy</a>'
-        '<p>AirDrop the downloaded file to your iPhone, then confirm it opens in Photos.</p></div>'
+        '<p>AirDrop the copy to your iPhone. Check playback, audio, orientation, capture date, and location in Photos. Keep the original during the pilot.</p></div>'
         if viewing_size is not None
         else '<p class="inspector-empty">No local viewing copy</p>'
     )
@@ -137,23 +137,26 @@ def _details(video: Video, viewing_size: int | None, can_restore: bool) -> str:
         f'<form class="viewing-handoff" method="post" action="/restore/{video.identifier}">'
         '<button type="submit">Download verified original</button>'
         '<p>The Mac checks the full file before the download starts. Large videos may take a moment.</p></form>'
-        if can_restore else ""
+        if local_status == "Ready to verify" else ""
     )
+    status = f"<dt>Local original</dt><dd>{local_status}</dd>" if local_status else ""
     return f"""<h2>{name}</h2>
     {preview}<dl>
       <dt>Original size</dt><dd>{_size(resource.size)}</dd>
       {viewing_details}
       <dt>Local inventory</dt><dd>{"Manifest found" if video.local_manifest else "No local manifest found"}</dd>
+      {status}
       <dt>Original SHA-256</dt><dd><code>{resource.sha256}</code></dd>
       <dt>Manifest</dt><dd><code>{video.manifest_id}</code></dd>
       <dt>Resource index</dt><dd>{video.resource_index}</dd>
     </dl>{recovery}
-    <h3>Recorded S3 versions</h3>{storage}"""
+    <h3>Recorded S3 versions</h3>{storage}
+    <p>An upload receipt identifies a stored version. Recoverability is checked by restoring it.</p>"""
 
 
 def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dict[str, int], *,
            collection: str = "all", sort: str = "name", descending: bool = False,
-           selected_id: str = "", local_recovery: bool = False) -> str:
+           selected_id: str = "", local_status: Callable[[Video], str] | None = None) -> str:
     filters = {
         "all": lambda _: True,
         "local": lambda item: item.local_manifest,
@@ -202,7 +205,7 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
     body = "".join(rows) or '<tr><td colspan="3">No videos match your search.</td></tr>'
     label = "Sample inventory" if demo else "Private archive"
     details = (_details(selected, viewing_sizes.get(selected.resource.sha256),
-                        local_recovery and selected.local_manifest) if selected
+                        local_status(selected) if local_status and selected.local_manifest else None) if selected
                else "<p>Select a video to see its details.</p>")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -285,7 +288,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 sort=params.get("sort", ["name"])[0],
                 descending=params.get("direction", ["asc"])[0] == "desc",
                 selected_id=params.get("selected", [""])[0],
-                local_recovery=self.archive_dir is not None and not self.demo,
+                local_status=self.local_original_status if self.archive_dir is not None and not self.demo else None,
             )
             self.respond(page.encode("utf-8"),
                          "text/html; charset=utf-8")
@@ -302,6 +305,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         self.send_video(self.viewing_dir / f"{match[1]}.mov")
+
+    def local_original_status(self, video: Video) -> str:
+        try:
+            with ObjectStore.in_staging_directory(self.archive_dir) as store:
+                with store.open_resource(video.resource) as stream:
+                    if os.fstat(stream.fileno()).st_size != video.resource.size:
+                        return "Size mismatch"
+        except FileNotFoundError:
+            return "Missing"
+        except (OSError, SafetyError):
+            return "Unavailable"
+        return "Ready to verify"
 
     def do_POST(self):
         host = f"127.0.0.1:{self.server.server_port}"

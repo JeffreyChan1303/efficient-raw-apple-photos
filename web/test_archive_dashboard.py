@@ -131,3 +131,11 @@ class DashboardTests(unittest.TestCase):
         status, headers, _ = self.request("POST", original_url, origin)
         self.assertEqual(status, 409)
         self.assertNotIn("Content-Disposition", headers)
+        archived_object.write_bytes(b"short")
+        page = self.get("/")[2]
+        self.assertIn(b"Size mismatch", page)
+        self.assertNotIn(b"Download verified original", page)
+        archived_object.unlink()
+        page = self.get("/")[2]
+        self.assertIn(b"<dd>Missing</dd>", page)
+        self.assertNotIn(b"Download verified original", page)

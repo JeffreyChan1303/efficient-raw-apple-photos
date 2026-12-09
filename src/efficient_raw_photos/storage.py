@@ -58,9 +58,10 @@ class ObjectStore:
         if create:
             try:
                 os.mkdir(category, mode=0o700, dir_fd=self.fd)
-                os.fsync(self.fd)
             except FileExistsError:
                 pass
+            # A retry may see a namespace created before a prior sync completed.
+            os.fsync(self.fd)
         child = os.open(category, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self.fd)
         if os.fstat(child).st_dev != os.fstat(self.fd).st_dev:
             os.close(child)
@@ -89,6 +90,8 @@ class ObjectStore:
         try:
             try:
                 self._verify_at(directory, name, sha256, size)
+                # The existing link may have been published by an interrupted attempt.
+                os.fsync(directory)
                 return
             except FileNotFoundError:
                 pass
