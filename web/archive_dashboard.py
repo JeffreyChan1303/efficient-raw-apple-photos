@@ -5,12 +5,16 @@ import argparse
 import hashlib
 import os
 import re
+import shutil
 import stat
+import tempfile
+from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import partial
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from typing import Iterable
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -107,7 +111,7 @@ def _viewing_size(path: Path) -> int | None:
     return None
 
 
-def _details(video: Video, viewing_size: int | None) -> str:
+def _details(video: Video, viewing_size: int | None, can_restore: bool) -> str:
     resource = video.resource
     name = escape(resource.original_name)
     preview = (
@@ -129,6 +133,12 @@ def _details(video: Video, viewing_size: int | None) -> str:
         for upload in video.uploads
     )
     storage = f"<ul>{receipts}</ul>" if receipts else "<p>No S3 receipt found.</p>"
+    recovery = (
+        f'<form class="viewing-handoff" method="post" action="/restore/{video.identifier}">'
+        '<button type="submit">Download verified original</button>'
+        '<p>The Mac checks the full file before the download starts. Large videos may take a moment.</p></form>'
+        if can_restore else ""
+    )
     return f"""<h2>{name}</h2>
     {preview}<dl>
       <dt>Original size</dt><dd>{_size(resource.size)}</dd>
@@ -137,13 +147,13 @@ def _details(video: Video, viewing_size: int | None) -> str:
       <dt>Original SHA-256</dt><dd><code>{resource.sha256}</code></dd>
       <dt>Manifest</dt><dd><code>{video.manifest_id}</code></dd>
       <dt>Resource index</dt><dd>{video.resource_index}</dd>
-    </dl>
+    </dl>{recovery}
     <h3>Recorded S3 versions</h3>{storage}"""
 
 
 def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dict[str, int], *,
            collection: str = "all", sort: str = "name", descending: bool = False,
-           selected_id: str = "") -> str:
+           selected_id: str = "", local_recovery: bool = False) -> str:
     filters = {
         "all": lambda _: True,
         "local": lambda item: item.local_manifest,
@@ -191,7 +201,8 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
         )
     body = "".join(rows) or '<tr><td colspan="3">No videos match your search.</td></tr>'
     label = "Sample inventory" if demo else "Private archive"
-    details = (_details(selected, viewing_sizes.get(selected.resource.sha256)) if selected
+    details = (_details(selected, viewing_sizes.get(selected.resource.sha256),
+                        local_recovery and selected.local_manifest) if selected
                else "<p>Select a video to see its details.</p>")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -225,8 +236,9 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, load_videos, demo, viewing_dir, **kwargs):
+    def __init__(self, *args, load_videos, demo, viewing_dir, archive_dir, restore_lock, **kwargs):
         self.load_videos, self.demo, self.viewing_dir = load_videos, demo, viewing_dir
+        self.archive_dir, self.restore_lock = archive_dir, restore_lock
         super().__init__(*args, **kwargs)
 
     def log_message(self, *_args):
@@ -273,6 +285,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 sort=params.get("sort", ["name"])[0],
                 descending=params.get("direction", ["asc"])[0] == "desc",
                 selected_id=params.get("selected", [""])[0],
+                local_recovery=self.archive_dir is not None and not self.demo,
             )
             self.respond(page.encode("utf-8"),
                          "text/html; charset=utf-8")
@@ -289,6 +302,61 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         self.send_video(self.viewing_dir / f"{match[1]}.mov")
+
+    def do_POST(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        if self.headers.get("Host") != host or self.headers.get("Origin") != f"http://{host}":
+            self.send_error(403)
+            return
+        match = re.fullmatch(r"/restore/([a-f0-9]{64}:[0-9]+)", self.path)
+        if not match or self.archive_dir is None or self.demo:
+            self.send_error(404)
+            return
+        if not self.restore_lock.acquire(blocking=False):
+            self.send_error(503, "A local restore is already running")
+            return
+        try:
+            self.restore_attachment(match[1])
+        finally:
+            self.restore_lock.release()
+
+    def restore_attachment(self, identifier: str):
+        with ExitStack() as cleanup:
+            try:
+                with ObjectStore.in_staging_directory(self.archive_dir) as store:
+                    videos = inventory(store.iter_manifests())
+                    video = next((item for item in videos if item.identifier == identifier), None)
+                    if video is None:
+                        self.send_error(404)
+                        return
+                    directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="photos-archive-restore-"))
+                    destination = Path(directory) / "original"
+                    store.restore(video.resource, destination)
+                stream = destination.open("rb")
+            except FileNotFoundError:
+                self.send_error(404, "Local original unavailable")
+                return
+            except SafetyError:
+                self.send_error(409, "The local original did not pass verification")
+                return
+            except OSError:
+                self.send_error(503, "Unable to prepare the local original")
+                return
+            with stream:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(video.resource.size))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                name = video.resource.original_name
+                fallback = "original" + Path(name).suffix.lower()
+                self.send_header("Content-Disposition",
+                                 f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}")
+                self.end_headers()
+                try:
+                    shutil.copyfileobj(stream, self.wfile, length=1024 * 1024)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
 
     def send_video(self, path: Path, *, filename: str | None = None):
         try:
@@ -354,7 +422,8 @@ def create_server(port, videos=(), *, demo=False, viewing_dir=None, archive_dir=
         with ObjectStore.in_staging_directory(archive_dir) as store:
             return inventory(store.iter_manifests(), records)
 
-    handler = partial(DashboardHandler, load_videos=load_videos, demo=demo, viewing_dir=viewing_dir)
+    handler = partial(DashboardHandler, load_videos=load_videos, demo=demo, viewing_dir=viewing_dir,
+                      archive_dir=archive_dir, restore_lock=Lock())
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 

@@ -265,6 +265,8 @@ h1 {
 .archive-inspector video { width: 100%; border-radius: .4rem; }
 .viewing-handoff { margin: .85rem 0 1rem; }
 .viewing-handoff a { display: inline-block; padding: .55rem .7rem; border-radius: .4rem; background: var(--dark); color: var(--green); font-size: .85rem; text-decoration: none; font-weight: 700; }
+.viewing-handoff button { min-height: 2.5rem; padding: .45rem .7rem; border-radius: .4rem; border: 1px solid var(--hairline); background: #fff; color: var(--dark); font-size: .85rem; font-weight: 700; cursor: pointer; }
+.viewing-handoff button:hover { background: #eaf0e8; }
 .viewing-handoff p { margin: .45rem 0 0; line-height: 1.5; }
 .pipeline-demo { padding-block: clamp(2rem, 6vw, 4rem); }
 .pipeline-demo h1 { font-size: clamp(2.2rem, 5vw, 3.9rem); }

@@ -32,12 +32,15 @@ class DashboardTests(unittest.TestCase):
         self.addCleanup(worker.join)
         self.addCleanup(self.server.shutdown)
 
-    def get(self, path, headers=None):
+    def request(self, method, path, headers=None):
         with closing(http.client.HTTPConnection("127.0.0.1", self.server.server_port,
                                                 timeout=5)) as client:
-            client.request("GET", path, headers=headers or {})
+            client.request(method, path, headers=headers or {})
             response = client.getresponse()
             return response.status, dict(response.headers), response.read()
+
+    def get(self, path, headers=None):
+        return self.request("GET", path, headers)
 
     def test_search_shows_recorded_s3_version_for_matching_video(self):
         status, _, body = self.get("/?q=coast")
@@ -102,3 +105,29 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<h2>Recorded.mov</h2>", body)
         self.assertIn(b"Download viewing copy", body)
+
+    def test_original_download_verifies_archive_bytes_and_requires_a_same_origin_post(self):
+        archive_dir = self.viewing_dir / "archive"
+        archive_dir.mkdir()
+        data = b"verified local original"
+        resource = Resource(sha256(data).hexdigest(), len(data), "Recording.mp4", "original")
+        manifest = Manifest("demo:restore", (resource,), {})
+        with ObjectStore.in_staging_directory(archive_dir) as store:
+            store.put_resource(resource, io.BytesIO(data))
+            store.put_manifest(manifest)
+        self.start_server(archive_dir=archive_dir)
+        original_url = f"/restore/{manifest.identifier}:0"
+        origin = {"Origin": f"http://127.0.0.1:{self.server.server_port}"}
+        self.assertIn(b"Download verified original", self.get("/")[2])
+        self.assertEqual(self.get(original_url)[0], 404)
+        self.assertEqual(self.request("POST", original_url)[0], 403)
+        self.assertEqual(self.request("POST", original_url, {"Origin": "https://other.test"})[0], 403)
+        self.assertEqual(self.request("POST", original_url[:-1] + "1", origin)[0], 404)
+        status, headers, body = self.request("POST", original_url, origin)
+        self.assertEqual((status, body), (200, data))
+        self.assertIn("filename*=UTF-8''Recording.mp4", headers["Content-Disposition"])
+        archived_object = archive_dir / "objects" / resource.sha256
+        archived_object.write_bytes(b"x" * len(data))
+        status, headers, _ = self.request("POST", original_url, origin)
+        self.assertEqual(status, 409)
+        self.assertNotIn("Content-Disposition", headers)

@@ -63,5 +63,10 @@ The selected video's **Download viewing copy** button saves a named local file
 for AirDrop or manual import. Verify playback and capture details on the iPhone.
 The inspector compares the archived original and viewing copy sizes. Potential
 space savings show the difference between the files before any changes in Photos.
+If the video has a local archive record, **Download verified original** restores
+the full-quality file after checking the archived bytes against the manifest.
+It prepares one download at a time, using temporary disk space on the Mac equal
+to the original’s size in addition to space for the browser download. For a
+direct restore to a chosen drive or to retrieve an S3-only original, use the CLI.
 The dashboard does not expose credentials, archives, or viewing files to the
 landing page.
