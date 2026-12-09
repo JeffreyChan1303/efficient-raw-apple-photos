@@ -92,11 +92,17 @@ export function createWorker(assets) {
         if (url.pathname === "/demo/" || url.pathname === "/demo") {
           return respond(assets.demo, "text/html; charset=utf-8");
         }
+        if (url.pathname === "/sample/" || url.pathname === "/sample") {
+          return respond(assets.sample, "text/html; charset=utf-8");
+        }
         if (url.pathname === "/styles.css") {
           return respond(assets.styles, "text/css; charset=utf-8");
         }
         if (url.pathname === "/demo.js") {
           return respond(assets.calculator, "text/javascript; charset=utf-8");
+        }
+        if (url.pathname === "/sample.js") {
+          return respond(assets.sampleScript, "text/javascript; charset=utf-8");
         }
         if (url.pathname === "/coastal-inlet.jpg") {
           return respond(Uint8Array.from(atob(assets.hero), (byte) => byte.charCodeAt(0)), "image/jpeg");

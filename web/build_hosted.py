@@ -16,6 +16,7 @@ def main():
     assets = {key: (ROOT / name).read_text(encoding="utf-8") for key, name in (
         ("index", "index.html"), ("demo", "demo.html"),
         ("styles", "styles.css"), ("calculator", "demo.js"),
+        ("sample", "sample.html"), ("sampleScript", "sample.js"),
     )}
     assets["hero"] = base64.b64encode((ROOT / "coastal-inlet.jpg").read_bytes()).decode("ascii")
     source = (ROOT / "waitlist-worker.mjs").read_text(encoding="utf-8")

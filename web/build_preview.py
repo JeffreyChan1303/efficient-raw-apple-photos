@@ -13,6 +13,7 @@ def main():
     output = parser.parse_args().output
     output.mkdir()
     (output / "demo").mkdir()
+    (output / "sample").mkdir()
     index = (ROOT / "index.html").read_text(encoding="utf-8")
     before, signup = index.split("<!-- local-signup-start -->")
     _, after = signup.split("<!-- local-signup-end -->")
@@ -21,7 +22,8 @@ def main():
         encoding="utf-8",
     )
     shutil.copyfile(ROOT / "demo.html", output / "demo" / "index.html")
-    for asset in ("styles.css", "demo.js", "coastal-inlet.jpg"):
+    shutil.copyfile(ROOT / "sample.html", output / "sample" / "index.html")
+    for asset in ("styles.css", "demo.js", "sample.js", "coastal-inlet.jpg"):
         shutil.copyfile(ROOT / asset, output / asset)
 
 

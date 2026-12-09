@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore a sample video archive and see how originals and viewing copies are tracked.">
+  <title>Sample archive | Photos Archive</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/sample.js" defer></script>
+</head>
+<body class="marketing">
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="wordmark" href="/" aria-label="Photos Archive home">
+        <span class="brand-mark" aria-hidden="true"></span> Photos Archive
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="/demo/">Pipeline demo</a>
+        <a class="nav-link" href="/#beta">Beta</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell sample-archive">
+    <h1>Explore a sample archive</h1>
+    <p class="lead">Browse example videos to see what the archive keeps and where you’d recover an original.</p>
+    <div class="sample-layout">
+      <section aria-label="Sample videos">
+        <div class="sample-tools">
+          <div><label for="video-search">Search videos</label><input type="search" id="video-search"></div>
+          <div><label for="backup-filter">Backup status</label><select id="backup-filter">
+            <option value="all">All videos</option>
+            <option value="cloud">S3 receipt recorded</option>
+            <option value="local">Local archive only</option>
+          </select></div>
+        </div>
+        <div class="sample-table-wrap">
+          <table class="sample-table">
+            <thead><tr><th scope="col">Video</th><th scope="col">Original size</th><th scope="col">Backup</th></tr></thead>
+            <tbody id="sample-videos"></tbody>
+          </table>
+          <p id="sample-empty" hidden>No videos match these filters.</p>
+        </div>
+      </section>
+      <aside id="sample-details" class="sample-details" aria-labelledby="sample-title" hidden>
+        <h2 id="sample-title"></h2>
+        <dl id="sample-record"></dl>
+        <details>
+          <summary>How would I recover this original?</summary>
+          <p id="sample-recovery"></p>
+        </details>
+      </aside>
+    </div>
+    <noscript><p>Enable JavaScript to browse the sample videos. The pipeline diagram is also available.</p></noscript>
+  </main>
+  <footer class="shell footer"><span>Photos Archive</span><a class="nav-link" href="/demo/">See the archive pipeline</a></footer>
+</body>
+</html>

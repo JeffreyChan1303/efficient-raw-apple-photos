@@ -91,10 +91,15 @@ class WaitlistHandler(BaseHTTPRequestHandler):
         elif request.path in ("/demo", "/demo/"):
             self.respond(HTTPStatus.OK, (ROOT / "demo.html").read_bytes(),
                          "text/html; charset=utf-8")
+        elif request.path in ("/sample", "/sample/"):
+            self.respond(HTTPStatus.OK, (ROOT / "sample.html").read_bytes(),
+                         "text/html; charset=utf-8")
         elif request.path == "/styles.css":
             self.respond(HTTPStatus.OK, (ROOT / "styles.css").read_bytes(), "text/css; charset=utf-8")
         elif request.path == "/demo.js":
             self.respond(HTTPStatus.OK, (ROOT / "demo.js").read_bytes(), "text/javascript; charset=utf-8")
+        elif request.path == "/sample.js":
+            self.respond(HTTPStatus.OK, (ROOT / "sample.js").read_bytes(), "text/javascript; charset=utf-8")
         elif request.path == "/coastal-inlet.jpg":
             self.respond(HTTPStatus.OK, (ROOT / "coastal-inlet.jpg").read_bytes(), "image/jpeg")
         else:

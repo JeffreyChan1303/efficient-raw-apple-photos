@@ -12,6 +12,8 @@ only on loopback. It stores beta subscribers' emails and UTC timestamps in
 `--database` to choose another private location or `--port` to choose a different port.
 The public-facing [pipeline demo](http://127.0.0.1:8765/demo) describes the
 workflow with an example and serves no media.
+The [sample archive](http://127.0.0.1:8765/sample/) uses fictional filenames and
+backup receipts to show how search, backup filters, and recovery details work.
 
 Use a sample address such as `beta@example.com` for a local trial. For the
 HTTP integration tests, run:
