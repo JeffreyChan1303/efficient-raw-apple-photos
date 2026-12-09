@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import subprocess
@@ -166,7 +167,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ):
         parser.error("video options require archive-video or viewing-copy")
     if args.staging_dir is not None and args.command not in (
-        "archive-local", "archive-video", "restore-local", "scrub-local", "replicate-cloud",
+        "archive-local", "archive-video", "viewing-copy", "restore-local", "scrub-local", "replicate-cloud",
     ):
         parser.error("--staging-dir requires a local archive command or replicate-cloud")
     try:
@@ -238,23 +239,42 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                               capture_date_verified=copy.capture_date_verified,
                               location_verified=copy.location_verified)
         elif args.command == "viewing-copy":
-            if args.source_video is None or (args.destination is None) == (args.viewing_dir is None):
-                parser.error("viewing-copy requires --source-video and either --destination or --viewing-dir")
+            if (args.destination is None) == (args.viewing_dir is None):
+                parser.error("viewing-copy requires either --destination or --viewing-dir")
+            from_archive = args.source_video is None
+            if from_archive and args.staging_dir is None and not (config.mount_path and config.volume_uuid):
+                parser.error("viewing-copy requires --source-video, a configured volume, or --staging-dir")
+            if not from_archive and args.staging_dir is not None:
+                parser.error("choose either --source-video or --staging-dir")
             options = {"apple_log_lut": args.apple_log_lut} if args.apple_log_lut else {}
-            if args.viewing_dir is None:
+            if args.viewing_dir is None and not from_archive:
                 copy = create_viewing_copy(args.source_video, args.destination, **options)
             else:
                 if args.manifest is None or args.resource_index is None:
-                    parser.error("--viewing-dir requires --manifest and --resource-index")
+                    parser.error("archive-based or dashboard viewing copies require --manifest and --resource-index")
                 manifest = _load_manifest(args.manifest)
                 if not 0 <= args.resource_index < len(manifest.resources):
                     raise SafetyError("Manifest resource index out of range")
                 item = manifest.resources[args.resource_index]
                 if Path(item.original_name).suffix.lower() not in VIDEO_EXTENSIONS:
                     raise SafetyError("Selected manifest resource is not a video")
-                destination = args.viewing_dir / f"{item.sha256}.mov"
-                copy = create_viewing_copy(args.source_video, destination,
-                                           expected_sha256=item.sha256, **options)
+                destination = (args.viewing_dir / f"{item.sha256}.mov"
+                               if args.viewing_dir is not None else args.destination)
+                if from_archive:
+                    if destination.suffix.lower() != ".mov":
+                        raise SafetyError("Choose a new .mov path for the viewing copy")
+                    if os.path.lexists(destination):
+                        raise FileExistsError(destination)
+                    if destination.parent.is_symlink():
+                        raise SafetyError("Choose a regular output directory")
+                    with tempfile.TemporaryDirectory(prefix=".viewing-source-", dir=destination.parent) as workspace:
+                        original = Path(workspace) / Path(item.original_name).name
+                        with _open_local_store(config, args.staging_dir) as store:
+                            store.restore(item, original)
+                        copy = create_viewing_copy(original, destination, expected_sha256=item.sha256, **options)
+                else:
+                    copy = create_viewing_copy(args.source_video, destination,
+                                               expected_sha256=item.sha256, **options)
             result = {"event": "viewing_copy_created", "original_bytes": copy.original_bytes,
                       "viewing_bytes": copy.viewing_bytes,
                       "capture_date_verified": copy.capture_date_verified,

@@ -120,6 +120,19 @@ To make a copy appear in the dashboard, replace `--destination …` with
 The CLI verifies the source against that manifest before naming the copy by
 its original SHA-256. Pass the same viewing directory to the dashboard.
 
+If the source export has moved, omit `--source-video` and use your archive.
+The command restores and verifies a temporary original before it encodes the
+viewing copy. The output drive needs space for both files during conversion.
+
+```sh
+PYTHONPATH=src python3 -m efficient_raw_photos.cli viewing-copy \
+  --staging-dir /path/to/staging --manifest /path/to/HASH.json --resource-index 0 \
+  --viewing-dir /path/to/viewing-copies
+```
+
+For an external archive, substitute `--config /path/to/config.local.json` for
+`--staging-dir`. An existing viewing copy is kept and the command exits with an error.
+
 On a Mac with `ffmpeg` and `ffprobe`, the optional encoding test generates a
 ProRes clip with synthetic metadata and encodes a viewing copy:
 

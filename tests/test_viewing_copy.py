@@ -171,6 +171,12 @@ class ViewingCopyTests(unittest.TestCase):
             viewing_copy.create_viewing_copy(self.source, self.destination)
         self.assertFalse(self.destination.exists())
 
+    def test_identical_joined_timestamps_are_valid_but_conflicts_are_rejected(self):
+        self.assertEqual(viewing_copy._timestamp("2026-11-20T15:20:00Z;2026-11-20T15:20:00.000000Z"),
+                         "2026-11-20T15:20:00+00:00")
+        with self.assertRaisesRegex(SafetyError, "conflicting capture dates"):
+            viewing_copy._timestamp("2026-11-20T15:20:00Z;2026-11-20T16:20:00Z")
+
     def test_failed_drive_flush_cannot_publish_a_copy(self):
         with patch.object(viewing_copy, "durable", side_effect=OSError("flush failed")):
             with self.assertRaises(OSError):

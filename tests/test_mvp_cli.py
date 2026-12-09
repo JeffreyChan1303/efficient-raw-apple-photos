@@ -160,6 +160,45 @@ class MvpCliTests(unittest.TestCase):
                 self.assertEqual(failure.exception.code, 2)
                 self.assertIn("--archive-only", error.getvalue())
 
+    def test_viewing_copy_uses_verified_archive_after_export_is_gone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            stage, viewing = root / "stage", root / "viewing"
+            stage.mkdir()
+            viewing.mkdir()
+            original = root / "clip.mov"
+            data = b"video bytes for a verified archive"
+            original.write_bytes(data)
+            status, archived = self.run_command(
+                "archive-video", "--source-video", str(original), "--staging-dir", str(stage), "--archive-only",
+            )
+            self.assertEqual(status, 0)
+            original.unlink()
+            sha = hashlib.sha256(data).hexdigest()
+            manifest = stage / "manifests" / (archived["manifest_id"] + ".json")
+            args = ("viewing-copy", "--staging-dir", str(stage), "--manifest", str(manifest),
+                    "--resource-index", "0", "--viewing-dir", str(viewing))
+
+            def encode(source, destination, *, expected_sha256):
+                self.assertEqual(source.read_bytes(), data)
+                self.assertEqual(expected_sha256, sha)
+                self.assertEqual(destination, viewing / f"{sha}.mov")
+                destination.write_bytes(b"copy")
+                return ViewingCopyResult(len(data), 4, True, False)
+
+            with patch("efficient_raw_photos.cli.create_viewing_copy", side_effect=encode) as encoder:
+                status, result = self.run_command(*args)
+                self.assertEqual(status, 0)
+                self.assertEqual(result["viewing_bytes"], 4)
+                self.assertEqual(list(viewing.iterdir()), [viewing / f"{sha}.mov"])
+                self.assertEqual(self.run_command(*args)[0], 1)
+                encoder.assert_called_once()
+                (viewing / f"{sha}.mov").unlink()
+                (stage / "objects" / sha).write_bytes(b"x" * len(data))
+                self.assertEqual(self.run_command(*args)[0], 1)
+                encoder.assert_called_once()
+            self.assertEqual(list(viewing.iterdir()), [])
+
     def test_staging_can_replicate_and_restore_through_the_cloud_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

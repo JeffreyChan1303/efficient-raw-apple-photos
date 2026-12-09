@@ -65,12 +65,18 @@ class _Movie:
 def _timestamp(raw: Optional[str]) -> Optional[str]:
     if raw is None:
         return None
-    value = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", raw.replace("Z", "+00:00"))
-    date = datetime.fromisoformat(value)
-    if date.tzinfo is None:
-        raise SafetyError("The movie capture date does not include a time zone")
-    # Compare the local time and offset as well as the instant.
-    return date.isoformat()
+    values = set()
+    # FFprobe may join identical container and metadata timestamps with a semicolon.
+    for timestamp in raw.split(";"):
+        value = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", timestamp.replace("Z", "+00:00"))
+        date = datetime.fromisoformat(value)
+        if date.tzinfo is None:
+            raise SafetyError("The movie capture date does not include a time zone")
+        # Compare the local time and offset as well as the instant.
+        values.add(date.isoformat())
+    if len(values) != 1:
+        raise SafetyError("The movie has conflicting capture dates")
+    return values.pop()
 
 
 def _location(tags: dict) -> Optional[Tuple[Decimal, Decimal]]:
