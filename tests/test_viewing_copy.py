@@ -75,6 +75,13 @@ class ViewingCopyTests(unittest.TestCase):
         self.assertTrue(result.location_verified)
         self.assertEqual(sorted(self.root.iterdir()), [self.source, self.destination])
 
+    def test_rejects_a_different_source_for_a_manifest_linked_copy(self):
+        with self.assertRaisesRegex(SafetyError, "does not match"):
+            viewing_copy.create_viewing_copy(
+                self.source, self.destination, expected_sha256="0" * 64,
+            )
+        self.assertFalse(self.destination.exists())
+
     def test_existing_destination_and_concurrent_publication_are_not_overwritten(self):
         self.destination.write_bytes(b"existing")
         with self.assertRaises(FileExistsError):

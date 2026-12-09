@@ -56,3 +56,12 @@ class DashboardTests(unittest.TestCase):
 
     def test_dashboard_refuses_non_loopback_host_header(self):
         self.assertEqual(self.get("/", {"Host": "example.test"})[0], 403)
+
+    def test_collections_and_size_sort_preserve_the_selected_video(self):
+        body = self.get("/?collection=s3&sort=size&direction=desc&selected="
+                        + self.video.identifier)[2]
+        self.assertIn(b'aria-sort="descending"', body)
+        self.assertIn(b"2 of 3 videos", body)
+        self.assertLess(body.index(b"Coastline.mov"), body.index(b"City at dusk.mov"))
+        self.assertIn(b"<h2>Coastline.mov</h2>", body)
+        self.assertNotIn(b"Weekend hike.mov", body)

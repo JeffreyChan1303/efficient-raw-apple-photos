@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 import tempfile
 import unittest
@@ -7,8 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from efficient_raw_photos.cli import main
+from efficient_raw_photos.s3 import S3Archive
 from efficient_raw_photos.storage import ObjectStore
 from efficient_raw_photos.viewing_copy import ViewingCopyResult
+from test_recovery import MemoryS3
 
 
 class MvpCliTests(unittest.TestCase):
@@ -66,3 +69,55 @@ class MvpCliTests(unittest.TestCase):
             "event": "viewing_copy_created", "original_bytes": 400, "viewing_bytes": 100,
             "capture_date_verified": True, "location_verified": False,
         })
+
+    def test_staging_can_replicate_and_restore_through_the_cloud_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "export"
+            source.mkdir()
+            stage = root / "stage"
+            stage.mkdir()
+            original = source / "fixture.mov"
+            data = b"generated fixture"
+            original.write_bytes(data)
+            status, staged = self.run_command(
+                "archive-local", "--source-folder", str(source), "--staging-dir", str(stage),
+            )
+            self.assertEqual(status, 0)
+            self.assertEqual(staged["independent_backups"], 0)
+            self.assertEqual(staged["event"], "staged_archive_verified")
+            manifest = stage / "manifests" / (staged["manifest_ids"][0] + ".json")
+            with patch("efficient_raw_photos.cli.create_viewing_copy",
+                       return_value=ViewingCopyResult(400, 100, True, True)) as create:
+                status, _ = self.run_command(
+                    "viewing-copy", "--source-video", str(original), "--viewing-dir", str(root),
+                    "--manifest", str(manifest), "--resource-index", "0",
+                )
+                self.assertEqual(status, 0)
+                digest = hashlib.sha256(data).hexdigest()
+                create.assert_called_once_with(original, root / f"{digest}.mov", expected_sha256=digest)
+            client = MemoryS3()
+            archive = S3Archive(client, "sample-bucket", "000000000000", approved=True)
+            aws = ("--s3-bucket", archive.bucket, "--s3-owner", archive.owner, "--approve-aws")
+            with patch("efficient_raw_photos.cli._open_cloud_archive") as open_cloud:
+                open_cloud.return_value.__enter__.return_value = archive
+                status, uploaded = self.run_command(
+                    "replicate-cloud", "--staging-dir", str(stage), "--manifest", str(manifest),
+                    "--upload-journal", str(root / "upload.sqlite"), *aws,
+                )
+                self.assertEqual(status, 0)
+                self.assertEqual(uploaded["event"], "cloud_upload_verified")
+                target = root / "restored.mov"
+                arguments = (
+                    "restore-cloud", "--recovery-id", uploaded["recovery_id"],
+                    "--recovery-version", uploaded["recovery_version"],
+                    "--resource-index", "0", "--destination", str(target), *aws,
+                )
+                self.assertEqual(self.run_command(*arguments), (0, {"event": "restore-requested"}))
+                key = "objects/" + hashlib.sha256(data).hexdigest()
+                client.objects[key][0]["Restore"] = (
+                    'ongoing-request="false", expiry-date="Fri, 01 Jan 2100 00:00:00 GMT"'
+                )
+                self.assertEqual(self.run_command(*arguments),
+                                 (0, {"event": "restored-from-s3", "bytes_verified": len(data)}))
+                self.assertEqual(target.read_bytes(), data)

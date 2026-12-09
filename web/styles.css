@@ -225,10 +225,52 @@ h1 {
 }
 .archive-search input { min-width: 0; width: 100%; }
 .archive-search button { background: var(--dark); color: var(--green); cursor: pointer; }
-.video-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
-.video-card { padding: 1.2rem; border: 1px solid var(--hairline); border-radius: .7rem; background: #fff; min-width: 0; }
-.video-card h2 { font-size: 1.15rem; margin: 0; overflow-wrap: anywhere; }
-.video-info, .video-card details { font-size: .88rem; color: var(--subtle); }
-.video-card summary { cursor: pointer; font-weight: 650; }
-.video-card li, .video-card code { overflow-wrap: anywhere; }
-.video-card video { display: block; width: 100%; margin-bottom: .75rem; border-radius: .35rem; }
+.video-info { font-size: .88rem; color: var(--subtle); }
+
+.library-toolbar { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.35rem; }
+.library-toolbar h1 { font-size: clamp(2rem, 4vw, 3.1rem); }
+.library-toolbar .archive-search { margin: 0; width: min(100%, 24rem); }
+.archive-window {
+  display: grid; grid-template-columns: 10.8rem minmax(0, 1fr) minmax(15rem, 24%);
+  min-height: 32rem; border: 1px solid var(--hairline); border-radius: .85rem;
+  background: #fff; overflow: hidden;
+}
+.archive-sidebar { background: #edf2e8; padding: 1.2rem .65rem; border-right: 1px solid var(--hairline); }
+.archive-sidebar a { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .65rem .55rem; color: var(--text); text-decoration: none; font-size: .87rem; border-radius: .35rem; }
+.archive-sidebar a span { color: var(--subtle); font-variant-numeric: tabular-nums; }
+.archive-sidebar a[aria-current] { background: #d8f0b6; font-weight: 700; }
+.archive-sidebar a:hover { background: #e0edcf; }
+.archive-list { min-width: 0; }
+.archive-list .video-info { margin: 0; padding: 1rem .8rem; }
+.archive-table-wrap { overflow-x: auto; }
+.archive-table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.archive-table th, .archive-table td { padding: .65rem .7rem; text-align: start; border-top: 1px solid #e7eae4; }
+.archive-table th { font-weight: 650; color: var(--subtle); background: #f7f8f4; white-space: nowrap; }
+.archive-table th a { text-decoration: none; }
+.archive-table th[aria-sort="ascending"] a::after { content: " ↑"; }
+.archive-table th[aria-sort="descending"] a::after { content: " ↓"; }
+.archive-table td:nth-child(n + 2) { white-space: nowrap; color: var(--subtle); }
+.archive-table tbody tr:has([aria-current]) { background: #e1f2cb; }
+.archive-table tbody tr:hover { background: #edf4e6; }
+.file-link { display: flex; gap: .52rem; align-items: center; text-decoration: none; overflow-wrap: anywhere; }
+.file-link[aria-current] { font-weight: 700; }
+.file-icon { color: #355f43; background: #dbeadf; border-radius: .25rem; padding: .1rem .25rem; flex: none; }
+.archive-inspector { padding: 1rem; border-left: 1px solid var(--hairline); overflow-wrap: anywhere; }
+.archive-inspector h2 { font-size: 1.13rem; margin-top: 0; }
+.archive-inspector h3 { font-size: .95rem; }
+.archive-inspector dl, .archive-inspector ul, .archive-inspector p { font-size: .82rem; color: var(--subtle); }
+.archive-inspector dt { font-weight: 700; margin-top: .75rem; }
+.archive-inspector dd { margin: .18rem 0; }
+.archive-inspector ul { padding-left: 1rem; }
+.archive-inspector video { width: 100%; border-radius: .4rem; }
+.inspector-empty { background: #f4f7f0; padding: .85rem; border-radius: .4rem; }
+@media (max-width: 60rem) {
+  .library-toolbar { flex-wrap: wrap; }
+  .archive-window { grid-template-columns: 8.6rem minmax(0, 1fr); }
+  .archive-inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--hairline); }
+}
+@media (max-width: 34rem) {
+  .archive-window { grid-template-columns: minmax(0, 1fr); }
+  .archive-sidebar { display: flex; flex-wrap: wrap; gap: .28rem; border-right: 0; border-bottom: 1px solid var(--hairline); padding: .5rem; }
+  .archive-sidebar a { padding: .35rem .45rem; }
+}

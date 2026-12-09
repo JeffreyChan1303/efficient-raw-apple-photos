@@ -12,7 +12,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Iterable
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from efficient_raw_photos.model import Manifest, Resource
 from efficient_raw_photos.recovery import RecoveryRecord, discover_recovery_records
@@ -25,9 +25,15 @@ VIDEO_EXTENSIONS = {".mov", ".mp4", ".m4v"}
 
 @dataclass(frozen=True)
 class Video:
+    manifest_id: str
+    resource_index: int
     resource: Resource
     local_manifest: bool
     uploads: tuple[UploadReceipt, ...]
+
+    @property
+    def identifier(self) -> str:
+        return f"{self.manifest_id}:{self.resource_index}"
 
 
 def inventory(manifests: Iterable[Manifest] = (),
@@ -42,10 +48,10 @@ def inventory(manifests: Iterable[Manifest] = (),
             receipts.setdefault(identifier, {}).setdefault(upload.key, set()).add(upload)
     videos = []
     for identifier, manifest in all_manifests.items():
-        for resource in manifest.resources:
+        for index, resource in enumerate(manifest.resources):
             if Path(resource.original_name).suffix.lower() in VIDEO_EXTENSIONS:
                 uploads = receipts.get(identifier, {}).get(resource.key, ())
-                videos.append(Video(resource, identifier in copies, tuple(sorted(
+                videos.append(Video(identifier, index, resource, identifier in copies, tuple(sorted(
                     uploads, key=lambda entry: (entry.bucket, entry.version_id)))))
     return tuple(sorted(videos, key=lambda item: item.resource.original_name.casefold()))
 
@@ -68,47 +74,133 @@ def demo_inventory() -> tuple[Video, ...]:
     return inventory(manifests, records)
 
 
-def render(videos: tuple[Video, ...], query: str, demo: bool, preview_ids: set[str]) -> str:
-    cards = []
-    for video in videos:
+COLLECTIONS = (
+    ("all", "All videos"),
+    ("local", "Local archive"),
+    ("s3", "S3 receipts"),
+    ("viewing", "Viewing copies"),
+)
+SORT_KEYS = {
+    "name": lambda item: item.resource.original_name.casefold(),
+    "size": lambda item: item.resource.size,
+    "backup": lambda item: not bool(item.uploads),
+}
+
+
+def _size(size: int) -> str:
+    if size >= 1_000_000_000:
+        return f"{size / 1e9:,.2f} GB"
+    if size >= 1_000_000:
+        return f"{size / 1e6:,.1f} MB"
+    if size >= 1_000:
+        return f"{size / 1e3:,.1f} KB"
+    return f"{size:,} bytes"
+
+
+def _details(video: Video, has_preview: bool) -> str:
+    resource = video.resource
+    name = escape(resource.original_name)
+    preview = (
+        f'<video controls preload="none" aria-label="Viewing copy of {name}" '
+        f'src="/viewing/{resource.sha256}.mov"></video>' if has_preview
+        else '<p class="inspector-empty">No local viewing copy</p>'
+    )
+    receipts = "".join(
+        f"<li>{escape(upload.bucket)}<br><code>{escape(upload.version_id)}</code></li>"
+        for upload in video.uploads
+    )
+    storage = f"<ul>{receipts}</ul>" if receipts else "<p>No S3 receipt found.</p>"
+    return f"""<h2>{name}</h2>
+    {preview}<dl>
+      <dt>Original size</dt><dd>{_size(resource.size)}</dd>
+      <dt>Local inventory</dt><dd>{"Manifest found" if video.local_manifest else "No local manifest found"}</dd>
+      <dt>Original SHA-256</dt><dd><code>{resource.sha256}</code></dd>
+      <dt>Manifest</dt><dd><code>{video.manifest_id}</code></dd>
+      <dt>Resource index</dt><dd>{video.resource_index}</dd>
+    </dl>
+    <h3>Recorded S3 versions</h3>{storage}"""
+
+
+def render(videos: tuple[Video, ...], query: str, demo: bool, preview_ids: set[str], *,
+           collection: str = "all", sort: str = "name", descending: bool = False,
+           selected_id: str = "") -> str:
+    filters = {
+        "all": lambda _: True,
+        "local": lambda item: item.local_manifest,
+        "s3": lambda item: bool(item.uploads),
+        "viewing": lambda item: item.resource.sha256 in preview_ids,
+    }
+    collection = collection if collection in filters else "all"
+    sort = sort if sort in SORT_KEYS else "name"
+    direction = "desc" if descending else "asc"
+    visible = sorted(
+        (video for video in videos if filters[collection](video)
+         and query.casefold() in video.resource.original_name.casefold()),
+        key=SORT_KEYS[sort], reverse=descending,
+    )
+    selected = next((item for item in visible if item.identifier == selected_id),
+                    visible[0] if visible else None)
+
+    def link(**updates):
+        values = {"collection": collection, "q": query, "sort": sort, "direction": direction,
+                  "selected": selected.identifier if selected else ""}
+        values.update(updates)
+        return "/?" + escape(urlencode({key: value for key, value in values.items() if value}))
+
+    navigation = []
+    for key, label in COLLECTIONS:
+        current = ' aria-current="page"' if key == collection else ''
+        count = sum(filters[key](item) for item in videos)
+        navigation.append(f'<a href="{link(collection=key, selected="")}"{current}>'
+                          f'{label}<span>{count}</span></a>')
+    headings = []
+    for key, label in (("name", "Name"), ("size", "Size"), ("backup", "S3 backup")):
+        order = f' aria-sort="{"descending" if descending else "ascending"}"' if sort == key else ''
+        target_direction = "desc" if sort == key and not descending else "asc"
+        headings.append(f'<th scope="col"{order}><a href="{link(sort=key, direction=target_direction)}">'
+                        f'{label}</a></th>')
+    rows = []
+    for video in visible:
         resource = video.resource
-        if query.casefold() not in resource.original_name.casefold():
-            continue
-        entries = "".join(
-            f"<li>{escape(upload.bucket)} · <code>{escape(upload.version_id)}</code></li>"
-            for upload in video.uploads
+        current = ' aria-current="true"' if video == selected else ''
+        recorded = "Recorded" if video.uploads else "No receipt"
+        rows.append(
+            f'<tr><td><a class="file-link" href="{link(selected=video.identifier)}"{current}>'
+            f'<span class="file-icon" aria-hidden="true">▷</span>{escape(resource.original_name)}</a>'
+            f'</td><td>{_size(resource.size)}</td><td>{recorded}</td></tr>'
         )
-        storage = f"<ul>{entries}</ul>" if entries else "<p>No S3 receipt found.</p>"
-        preview = (
-            f'<video controls preload="none" aria-label="Viewing copy of '
-            f'{escape(resource.original_name)}" src="/viewing/{resource.sha256}.mov"></video>'
-            if resource.sha256 in preview_ids else ""
-        )
-        size = f"{resource.size / 1e9:,.2f} GB" if resource.size >= 1e9 else f"{resource.size / 1e6:,.1f} MB"
-        local = "Local manifest found" if video.local_manifest else "S3 recovery record"
-        cards.append(f'<article class="video-card"><h2>{escape(resource.original_name)}</h2>'
-                     f'<p class="video-info">{size} · {local}</p>{preview}'
-                     f'<details><summary>Archive details</summary>{storage}'
-                     f'<p>Original SHA-256<br><code>{resource.sha256}</code></p></details></article>')
-    content = "".join(cards) or "<p>No videos match your search.</p>"
-    label = "Sample inventory" if demo else "Archive inventory"
+    body = "".join(rows) or '<tr><td colspan="3">No videos match your search.</td></tr>'
+    label = "Sample inventory" if demo else "Private archive"
+    details = (_details(selected, selected.resource.sha256 in preview_ids) if selected
+               else "<p>Select a video to see its details.</p>")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Video archive | Photos Archive</title><link rel="stylesheet" href="/styles.css"></head>
 <body><header class="masthead"><div class="shell masthead-inner">
 <a href="/" class="wordmark"><span class="brand-mark" aria-hidden="true"></span>Photos Archive</a>
-<span class="nav-link">Private dashboard</span></div></header>
+<span class="nav-link">{label}</span></div></header>
 <main class="shell library">
+<div class="library-toolbar">
 <h1>Video archive</h1>
-<p class="lead">{label}. S3 receipts describe recorded uploads.</p>
 <form class="archive-search" action="/" method="get">
-<label for="query">Search videos</label>
-<div class="signup-fields"><input id="query" name="q" value="{escape(query)}" type="search">
+<input type="hidden" name="collection" value="{collection}">
+<input type="hidden" name="sort" value="{sort}">
+<input type="hidden" name="direction" value="{direction}">
+<div class="signup-fields"><input id="query" name="q" value="{escape(query)}"
+  aria-label="Search videos" placeholder="Search videos" type="search">
 <button type="submit">Search</button></div>
 </form>
-<p class="video-info">{len(cards)} of {len(videos)} videos</p>
-<div class="video-grid">{content}</div>
+</div>
+<div class="archive-window">
+<nav class="archive-sidebar" aria-label="Video collections">{"".join(navigation)}</nav>
+<section class="archive-list" aria-label="Videos">
+<div class="video-info">{len(rows)} of {len(videos)} videos</div>
+<div class="archive-table-wrap"><table class="archive-table">
+<thead><tr>{"".join(headings)}</tr></thead><tbody>{body}</tbody>
+</table></div></section>
+<aside class="archive-inspector" aria-label="Selected video details">{details}</aside>
+</div>
 </main></body></html>"""
 
 
@@ -142,10 +234,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         ids = {video.resource.sha256 for video in self.videos}
         if request.path == "/":
-            query = parse_qs(request.query).get("q", [""])[0][:200]
+            params = parse_qs(request.query)
+            query = params.get("q", [""])[0][:200]
             available = {identifier for identifier in ids if self.viewing_dir is not None
                          and (self.viewing_dir / f"{identifier}.mov").is_file()}
-            self.respond(render(self.videos, query, self.demo, available).encode("utf-8"),
+            page = render(
+                self.videos, query, self.demo, available,
+                collection=params.get("collection", ["all"])[0],
+                sort=params.get("sort", ["name"])[0],
+                descending=params.get("direction", ["asc"])[0] == "desc",
+                selected_id=params.get("selected", [""])[0],
+            )
+            self.respond(page.encode("utf-8"),
                          "text/html; charset=utf-8")
             return
         match = re.fullmatch(r"/viewing/([a-f0-9]{64})\.mov", request.path)

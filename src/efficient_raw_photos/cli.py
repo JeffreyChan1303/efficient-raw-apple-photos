@@ -8,6 +8,7 @@ import json
 import sqlite3
 import tempfile
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
@@ -15,9 +16,11 @@ from .catalog import Catalog
 from .config import Config
 from .ingest import archive_ingest, plan_ingest
 from .model import Manifest, Resource, SafetyError, removal_recommendations
-from .recovery import restore_original
+from .recovery import RecoveryRecord, replicate, restore_original
 from .restore_journal import RestoreJournal
+from .s3 import S3Archive
 from .storage import ObjectStore
+from .upload_journal import UploadJournal
 from .viewing_copy import create_viewing_copy
 from .volume import ExternalVolume
 
@@ -47,6 +50,27 @@ def _load_manifest(path: Path) -> Manifest:
     if path.name != hashlib.sha256(raw).hexdigest() + ".json":
         raise SafetyError("Manifest content address mismatch")
     return Manifest.decode(raw)
+
+
+def _open_local_store(config: Config, staging: Optional[Path]) -> ObjectStore:
+    if staging is not None:
+        return ObjectStore.in_staging_directory(staging)
+    volume = ExternalVolume(Path(config.mount_path), config.volume_uuid, config.archive_name)
+    return ObjectStore.on_volume(volume)
+
+
+@contextmanager
+def _open_cloud_archive(bucket: str, owner: str, profile: Optional[str]):
+    try:
+        import boto3
+        from botocore.exceptions import BotoCoreError, ClientError
+    except ImportError as exc:
+        raise SafetyError("Install the optional AWS SDK for cloud operations") from exc
+    try:
+        with boto3.Session(profile_name=profile).client("s3") as client:
+            yield S3Archive(client, bucket, owner, approved=True)
+    except (BotoCoreError, ClientError) as exc:
+        raise SafetyError("AWS archive operation failed") from exc
 
 
 def _scrub_manifests(store: ObjectStore, manifests: Iterable[Manifest], *,
@@ -88,23 +112,41 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "command", nargs="?",
         choices=("plan", "demo", "ingest-plan", "archive-local", "viewing-copy",
-                 "restore-local", "scrub-local"),
+                 "restore-local", "scrub-local", "replicate-cloud", "restore-cloud"),
         default="plan",
     )
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--staging-dir", type=Path, help="Existing temporary archive directory")
     parser.add_argument("--source-folder", type=Path, help="Flat folder of unmodified exports")
     parser.add_argument("--list-inputs", action="store_true",
                         help="Include private filenames in ingest-plan output")
     parser.add_argument("--source-video", type=Path, help="Original video for viewing-copy")
-    parser.add_argument("--manifest", type=Path, help="HDD manifest for restore-local or scrub-local")
+    parser.add_argument("--viewing-dir", type=Path, help="Write a manifest-linked copy for the dashboard")
+    parser.add_argument("--manifest", type=Path, help="Content-addressed archive manifest")
     parser.add_argument("--all", action="store_true", help="Check all archived manifests for scrub-local")
     parser.add_argument("--resource-index", type=int, help="Zero-based resource in the manifest")
-    parser.add_argument("--destination", type=Path, help="New output file for restore-local or viewing-copy")
+    parser.add_argument("--destination", type=Path, help="New output file for a restore or viewing copy")
     parser.add_argument("--restore-journal", type=Path,
-                        help="Optional private SQLite journal for restore-local")
+                        help="Optional private SQLite journal for restore")
+    parser.add_argument("--upload-journal", type=Path, help="Private SQLite journal for replication")
+    parser.add_argument("--s3-bucket")
+    parser.add_argument("--s3-owner")
+    parser.add_argument("--aws-profile")
+    parser.add_argument("--approve-aws", action="store_true", help="Approve potentially billable requests")
+    parser.add_argument("--recovery-id", help="SHA-256 of the replicated recovery record")
+    parser.add_argument("--recovery-version", help="S3 version ID of the recovery record")
     args = parser.parse_args(argv)
-    if args.restore_journal is not None and args.command != "restore-local":
-        parser.error("--restore-journal requires restore-local")
+    cloud = args.command in ("replicate-cloud", "restore-cloud")
+    if cloud and not (args.s3_bucket and args.s3_owner and args.approve_aws):
+        parser.error("cloud operations require --s3-bucket, --s3-owner and --approve-aws")
+    if not cloud and any((args.s3_bucket, args.s3_owner, args.aws_profile, args.approve_aws)):
+        parser.error("S3 options require replicate-cloud or restore-cloud")
+    if args.restore_journal is not None and args.command not in ("restore-local", "restore-cloud"):
+        parser.error("--restore-journal requires a restore command")
+    if args.upload_journal is not None and args.command != "replicate-cloud":
+        parser.error("--upload-journal requires replicate-cloud")
+    if (args.recovery_id is not None or args.recovery_version is not None) and args.command != "restore-cloud":
+        parser.error("recovery record options require restore-cloud")
     if args.all and args.command != "scrub-local":
         parser.error("--all requires scrub-local")
     if args.source_folder is not None and args.command not in ("ingest-plan", "archive-local"):
@@ -113,8 +155,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("--list-inputs requires ingest-plan")
     if args.source_video is not None and args.command != "viewing-copy":
         parser.error("--source-video requires viewing-copy")
+    if args.viewing_dir is not None and args.command != "viewing-copy":
+        parser.error("--viewing-dir requires viewing-copy")
+    if args.staging_dir is not None and args.command not in (
+        "archive-local", "restore-local", "scrub-local", "replicate-cloud",
+    ):
+        parser.error("--staging-dir requires a local archive command or replicate-cloud")
     try:
         config = Config.load(args.config) if args.config else Config()
+        if args.staging_dir is not None and (config.mount_path or config.volume_uuid):
+            parser.error("choose either an external volume or --staging-dir")
         if args.command == "demo":
             result = demo()
         elif args.command in ("ingest-plan", "archive-local"):
@@ -124,12 +174,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 ingest = plan_ingest(args.source_folder)
                 event = "ingest_planned"
             else:
-                if not config.mount_path or not config.volume_uuid:
-                    parser.error("archive-local requires a configured external volume")
-                volume = ExternalVolume(Path(config.mount_path), config.volume_uuid, config.archive_name)
-                with ObjectStore.on_volume(volume) as store:
+                if args.staging_dir is None and not (config.mount_path and config.volume_uuid):
+                    parser.error("archive-local requires an external volume or --staging-dir")
+                with _open_local_store(config, args.staging_dir) as store:
                     ingest = archive_ingest(args.source_folder, store)
-                event = "local_archive_verified"
+                event = ("staged_archive_verified" if args.staging_dir is not None
+                         else "local_archive_verified")
             result = {"event": event, "assets": len(ingest.manifests),
                       "manifest_ids": [manifest.identifier for manifest in ingest.manifests],
                       "skipped_entries": len(ingest.skipped_names)}
@@ -139,38 +189,83 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     for manifest in ingest.manifests
                 ]
                 result["skipped_names"] = list(ingest.skipped_names)
+            if args.staging_dir is not None:
+                result["independent_backups"] = 0
         elif args.command == "viewing-copy":
-            if args.source_video is None or args.destination is None:
-                parser.error("viewing-copy requires --source-video and --destination")
-            copy = create_viewing_copy(args.source_video, args.destination)
+            if args.source_video is None or (args.destination is None) == (args.viewing_dir is None):
+                parser.error("viewing-copy requires --source-video and either --destination or --viewing-dir")
+            if args.viewing_dir is None:
+                copy = create_viewing_copy(args.source_video, args.destination)
+            else:
+                if args.manifest is None or args.resource_index is None:
+                    parser.error("--viewing-dir requires --manifest and --resource-index")
+                manifest = _load_manifest(args.manifest)
+                if not 0 <= args.resource_index < len(manifest.resources):
+                    raise SafetyError("Manifest resource index out of range")
+                item = manifest.resources[args.resource_index]
+                if Path(item.original_name).suffix.lower() not in (".mov", ".mp4", ".m4v"):
+                    raise SafetyError("Selected manifest resource is not a video")
+                destination = args.viewing_dir / f"{item.sha256}.mov"
+                copy = create_viewing_copy(args.source_video, destination, expected_sha256=item.sha256)
             result = {"event": "viewing_copy_created", "original_bytes": copy.original_bytes,
                       "viewing_bytes": copy.viewing_bytes,
                       "capture_date_verified": copy.capture_date_verified,
                       "location_verified": copy.location_verified}
         elif args.command == "scrub-local":
-            if not config.mount_path or not config.volume_uuid:
-                parser.error("scrub-local requires a configured volume")
+            if args.staging_dir is None and not (config.mount_path and config.volume_uuid):
+                parser.error("scrub-local requires a configured volume or --staging-dir")
             if args.all == (args.manifest is not None):
                 parser.error("scrub-local requires either --manifest or --all")
             if args.resource_index is not None or args.destination is not None:
                 parser.error("scrub-local checks the whole manifest without a destination")
-            volume = ExternalVolume(Path(config.mount_path), config.volume_uuid, config.archive_name)
-            with ObjectStore.on_volume(volume) as store:
+            with _open_local_store(config, args.staging_dir) as store:
                 manifests = store.iter_manifests() if args.all else (_load_manifest(args.manifest),)
                 result = _scrub_manifests(store, manifests, archive_wide=args.all)
             print(json.dumps(result, sort_keys=True))
             return 1 if result["failures"] else 0
+        elif args.command == "replicate-cloud":
+            if args.manifest is None or args.upload_journal is None:
+                parser.error("replicate-cloud requires --manifest and --upload-journal")
+            if args.staging_dir is None and not (config.mount_path and config.volume_uuid):
+                parser.error("replicate-cloud requires a configured volume or --staging-dir")
+            manifest = _load_manifest(args.manifest)
+            with _open_local_store(config, args.staging_dir) as store:
+                with _open_cloud_archive(args.s3_bucket, args.s3_owner, args.aws_profile) as archive:
+                    record, receipt = replicate(store, archive, manifest,
+                                                journal=UploadJournal(args.upload_journal))
+            result = {"event": "cloud_upload_verified", "recovery_id": record.identifier,
+                      "recovery_version": receipt.version_id}
+        elif args.command == "restore-cloud":
+            if (not args.recovery_id or not args.recovery_version or args.destination is None
+                    or args.resource_index is None):
+                parser.error("restore-cloud requires a recovery ID, version, resource index and destination")
+            if args.recovery_version == "null" or args.resource_index < 0:
+                raise SafetyError("Cloud restore requires an immutable version and nonnegative index")
+            journal = RestoreJournal(args.restore_journal) if args.restore_journal else None
+            if journal is None and (args.destination.exists() or args.destination.is_symlink()):
+                raise FileExistsError(args.destination)
+            with _open_cloud_archive(args.s3_bucket, args.s3_owner, args.aws_profile) as archive:
+                data = archive.read_recovery_record(args.recovery_id, args.recovery_version)
+                record = RecoveryRecord.decode(data, args.recovery_id)
+                if args.resource_index >= len(record.manifest.resources):
+                    raise SafetyError("Manifest resource index out of range")
+                resource = record.manifest.resources[args.resource_index]
+                status = restore_original(resource, args.destination, archive=archive,
+                                          record=record, journal=journal)
+            result = {"event": status}
+            if status in ("restored-from-s3", "verified-existing"):
+                result["bytes_verified"] = resource.size
         elif args.command == "restore-local":
-            if (args.manifest is None or args.resource_index is None or args.destination is None
-                    or not config.mount_path or not config.volume_uuid):
-                parser.error("restore-local requires configured volume, manifest, resource index and destination")
+            if args.manifest is None or args.resource_index is None or args.destination is None:
+                parser.error("restore-local requires manifest, resource index and destination")
+            if args.staging_dir is None and not (config.mount_path and config.volume_uuid):
+                parser.error("restore-local requires a configured volume or --staging-dir")
             manifest = _load_manifest(args.manifest)
             if not 0 <= args.resource_index < len(manifest.resources):
                 raise SafetyError("Manifest resource index out of range")
-            volume = ExternalVolume(Path(config.mount_path), config.volume_uuid, config.archive_name)
             resource = manifest.resources[args.resource_index]
             result = {"event": "local_restore_verified", "bytes_verified": resource.size}
-            with ObjectStore.on_volume(volume) as store:
+            with _open_local_store(config, args.staging_dir) as store:
                 if args.restore_journal is None:
                     store.restore(resource, args.destination)
                 else:

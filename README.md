@@ -45,6 +45,12 @@ skipped entries with `ingest-plan --list-inputs`, which includes private filenam
 external volume. Its manifest IDs identify the files in `manifests/` for
 restoration. A verified local archive is one backup copy.
 
+For a trial on the Mac with no HDD, create an empty directory and pass it
+as `--staging-dir /path/to/staging` in place of `--config`. You can use the
+same staging option with `scrub-local` and `restore-local`, and point the
+private dashboard at that directory with `--archive-dir`. Staging reports zero
+independent backups.
+
 ## Generate a viewing copy
 
 On macOS, with `ffprobe` on your PATH, select a single Rec. 709 SDR video and
@@ -63,12 +69,40 @@ were verified in the files. Inspect the imported copy's Info panel on the
 iPhone to verify how Photos read those tags and observe Featured Photos or
 Memories with the originals still present.
 
+To make a copy appear in the dashboard, replace `--destination …` with
+`--viewing-dir /path/to/viewing-copies --manifest /path/to/HASH.json --resource-index 0`.
+The CLI verifies the source against that manifest before naming the copy by
+its original SHA-256. Pass the same viewing directory to the dashboard.
+
 On a Mac with `ffmpeg` and `ffprobe`, the optional encoding test generates a
 ProRes clip with synthetic metadata and sends it through the system encoder:
 
 ```sh
 ERAP_RUN_MACOS_MEDIA_TESTS=1 PYTHONPATH=src python3 -m unittest discover -s tests -p test_viewing_copy.py
 ```
+
+## Replicate and restore a cloud copy
+
+These commands require boto3, a versioned test bucket, approved AWS request
+costs, and credentials with the appropriate archive or restore permissions.
+Supply the configured external volume or the staging directory for replication.
+
+```sh
+PYTHONPATH=src python3 -m efficient_raw_photos.cli replicate-cloud \
+  --staging-dir /path/to/staging --manifest /path/to/HASH.json \
+  --upload-journal /path/to/private-state/upload.sqlite \
+  --s3-bucket BUCKET --s3-owner ACCOUNT_ID --aws-profile ARCHIVE_WRITER --approve-aws
+
+PYTHONPATH=src python3 -m efficient_raw_photos.cli restore-cloud \
+  --recovery-id RECORD_HASH --recovery-version RECORD_VERSION --resource-index 0 \
+  --destination /path/to/restored.mov --restore-journal /path/to/private-state/restore.sqlite \
+  --s3-bucket BUCKET --s3-owner ACCOUNT_ID --aws-profile ARCHIVE_READER --approve-aws
+```
+
+Save the returned recovery record ID and version for restoration. Rerun the
+restore command after retrieval completes to download and checksum the file.
+The upload receipt records upload verification. A successful restore verifies
+the retrieved bytes. Both commands have been exercised with simulated S3.
 
 Optional development setup (downloads packages; not required for the demo):
 
@@ -81,7 +115,7 @@ python3 -m venv .venv
 Use a maintained Python version for eventual deployment. Compatibility was tested
 with the Mac's existing Python 3.9.6; runtime packaging and a pinned dependency
 lock for the production app are still outstanding. The optional `aws` extra is
-for future boto3 integration. No AWS client is constructed by the CLI.
+for boto3 integration. Only explicit, approved cloud commands construct an AWS client.
 
 To recover one resource from an existing archive, fill in the volume UUID and
 mount path in a private copy of the example config. Choose a destination file
@@ -128,7 +162,7 @@ inventory read from the drive.
 | S3 archive adapter | Injected client, explicit approval gate, versioning check, conditional publication, resumable uploads and replication receipts, and SHA-256 verification of exact versions |
 | Glacier prototype | Restore request, status, streamed recovery and SHA-256 verification using a pinned object version |
 | Recovery records | Replicated manifest and upload receipts on the HDD and in S3 Standard |
-| CLI | Dry-run plan, synthetic demo, folder ingest, SDR viewing copies, local restore, and read-only HDD checks |
+| CLI | Dry-run plan, folder ingest, SDR viewing copies, archive checks, and local and cloud recovery |
 
 ## Deliberate limitations
 
@@ -146,8 +180,8 @@ inventory read from the drive.
 - No real external-drive test, AWS request, paid infrastructure, launchd job or
   permissions prompt was performed. Mocks cannot establish service correctness.
 - The recovery API prefers the HDD and can fall back to S3 with an explicitly
-  approved client. The CLI exposes local recovery only. Cloud behavior was tested
-  against a fake client.
+  approved client. The CLI exposes separate local and cloud restore commands.
+  Cloud behavior was tested against a simulated service.
 - Metadata is recorded as supplied; no completeness guarantee is inferred.
 - No replacement asset mapping exists yet; the catalog indexes source asset IDs.
 - Removal recommendations always return an empty result. A future version must

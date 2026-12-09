@@ -36,6 +36,11 @@ class ObjectStore:
         return cls(volume.open_archive())
 
     @classmethod
+    def in_staging_directory(cls, root: Path) -> ObjectStore:
+        """Open an explicit existing staging directory without creating it."""
+        return cls(os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
+
+    @classmethod
     def synthetic(cls, root: Path) -> ObjectStore:
         """Test/demo only. Never represents a verified independent HDD backup."""
         root.mkdir(mode=0o700, parents=True, exist_ok=True)

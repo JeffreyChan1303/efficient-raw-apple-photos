@@ -8,6 +8,12 @@ capture date and location. On an iPhone, check that the imported copy can surfac
 in Featured Photos or an automatically generated Memory. Selection may change
 over time. Keep the existing Photos originals during the pilot.
 
+The manual commands support staging on the Mac, optional replication to an
+approved S3 bucket, restoration, and manifest-linked viewing copies. The
+private dashboard can browse these records during the pilot. The remaining
+validation needs a real encode and Photos import, an external drive, and a live
+S3 round trip.
+
 ## Phase 1: safe foundation
 
 Implemented: modular Python core, strict dry-run CLI/configuration, generated-data

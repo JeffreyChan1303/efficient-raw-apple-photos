@@ -15,7 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Optional, Tuple
 
-from .model import SafetyError
+from .model import SafetyError, digest
 from .storage import durable
 
 _SOURCE_CODECS = {"prores", "h264", "hevc"}
@@ -131,7 +131,8 @@ def _identity(info: os.stat_result) -> Tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def create_viewing_copy(source: Path, destination: Path) -> ViewingCopyResult:
+def create_viewing_copy(source: Path, destination: Path, *,
+                        expected_sha256: Optional[str] = None) -> ViewingCopyResult:
     """Create a new .mov file. Verify supported metadata before publication."""
     source, destination = source.absolute(), destination.absolute()
     if destination.suffix.lower() != ".mov":
@@ -145,6 +146,13 @@ def create_viewing_copy(source: Path, destination: Path) -> ViewingCopyResult:
     if ffprobe is None or not _AVCONVERT.is_file():
         raise SafetyError("Viewing copies require macOS avconvert and ffprobe on PATH")
 
+    if expected_sha256 is not None:
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if _identity(os.fstat(stream.fileno())) != _identity(source_info):
+                raise SafetyError("The source changed before checksum verification")
+            if digest(stream) != (expected_sha256, source_info.st_size):
+                raise SafetyError("The source does not match the selected archive manifest")
     original = _probe(source, ffprobe)
     if original.codec not in _SOURCE_CODECS:
         raise SafetyError("Viewing copies currently support ProRes, H.264 and HEVC source video")
