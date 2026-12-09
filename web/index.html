@@ -3,63 +3,82 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Join the beta for a Mac companion that archives full-quality originals and keeps smaller copies in Apple Photos.">
-  <title>Photos Archive | Keep the original</title>
+  <meta name="description" content="A Mac companion for archiving large iPhone videos and keeping smaller viewing copies in Apple Photos.">
+  <title>Photos Archive | Make room for more</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="marketing">
   <header class="masthead">
     <div class="shell masthead-inner">
       <a class="wordmark" href="/" aria-label="Photos Archive home">
-        <span class="brand-mark" aria-hidden="true"></span>
-        Photos Archive
+        <span class="brand-mark" aria-hidden="true"></span> Photos Archive
       </a>
-      <a class="nav-link" href="/demo">Pipeline demo <span aria-hidden="true">↗</span></a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="/demo/">Pipeline demo</a>
+        <a class="nav-link" href="#beta">Beta</a>
+      </nav>
     </div>
   </header>
-  <main id="main">
-    <div class="shell hero">
-      <section class="intro" aria-labelledby="title">
-        <h1 id="title">Keep your originals.<br>Make room in Photos.</h1>
-        <p class="lead">Keep a smaller copy to browse in Apple Photos. Save the full-quality ProRes or RAW original for when you want to edit it again.</p>
-
-        <form class="signup" id="beta" action="/waitlist" method="post">
-          <label for="email">Get beta updates</label>
-          <div class="signup-fields">
-            <input type="email" id="email" name="email" autocomplete="email" placeholder="you@example.com" maxlength="254" required aria-describedby="signup-note">
-            <button type="submit">Subscribe <span aria-hidden="true">↗</span></button>
-          </div>
-          <!-- signup-status -->
-          <p class="fine-print" id="signup-note">We’ll use your email to contact you about the beta.</p>
-        </form>
-      </section>
-
-      <figure class="workflow-card" id="workflow">
-        <figcaption>How it’s designed to work</figcaption>
-        <div class="media-file">
-          <span class="file-symbol" aria-hidden="true">▷</span>
-          <div><strong>ProRes video</strong><span>Original capture</span></div>
+  <main>
+    <section class="shell hero" aria-labelledby="title">
+      <div class="intro">
+        <h1 id="title">Make room for<br>more memories.</h1>
+        <p class="lead">Archive your biggest iPhone videos at full quality. Keep smaller copies in Apple Photos for everyday browsing.</p>
+        <div class="hero-actions">
+          <a class="primary-link" href="/demo/">Explore the demo</a>
+          <a class="nav-link" href="#workflow">How it works</a>
         </div>
-        <div class="branch" aria-hidden="true"></div>
-        <div class="destinations">
-          <div class="destination">
-            <span class="destination-symbol archive-symbol" aria-hidden="true"></span>
-            <strong>Full-quality original</strong>
-            <span>External drive and cloud archive</span>
-          </div>
-          <div class="destination">
-            <span class="destination-symbol photos-symbol" aria-hidden="true"></span>
-            <strong>Smaller viewing copy</strong>
-            <span>Apple Photos</span>
-          </div>
-        </div>
-        <p class="workflow-note">The beta will test recovery from the archive and how viewing copies appear in Photos.</p>
+      </div>
+      <figure class="hero-sample">
+        <img width="1200" height="750" src="/coastal-inlet.jpg" alt="Mist over a forested coastal inlet" fetchpriority="high">
+        <figcaption>
+          <span><strong>1.96 GB</strong>Full-quality original</span>
+          <span><strong>146 MB</strong>Viewing copy</span>
+        </figcaption>
       </figure>
-    </div>
-    <section class="shell product-detail" aria-labelledby="archive-title">
-      <h2 id="archive-title">Find the original when you need it</h2>
-      <p>The planned Mac companion brings your archived videos, backup records, and viewing copies together. You can check which S3 version was recorded for a file and find the original for recovery.</p>
-      <a class="nav-link" href="#beta">Get beta updates <span aria-hidden="true">↑</span></a>
+      <p class="sample-note">Sizes from a Mac prototype test. Image for illustration.</p>
+    </section>
+    <section class="shell section-space" id="workflow" aria-labelledby="workflow-title">
+      <div class="section-heading">
+        <h2 id="workflow-title">One video, two copies.</h2>
+        <p>Keep the original available for editing and a smaller copy handy on your phone.</p>
+      </div>
+      <dl class="copy-grid">
+        <div>
+          <dt>Full-quality original</dt>
+          <dd>Archive the original on your Mac or an external drive. The archive records a checksum and checks the recovered file against it.</dd>
+        </div>
+        <div>
+          <dt>Apple Photos viewing copy</dt>
+          <dd>Preview the smaller HEVC file and transfer it to your iPhone. Check how Photos reads its capture date, location, and orientation.</dd>
+        </div>
+      </dl>
+      <a class="nav-link" href="/demo/">See the full pipeline</a>
+    </section>
+    <section class="shell section-space" aria-labelledby="faq-title">
+      <div class="section-heading"><h2 id="faq-title">Before you archive</h2></div>
+      <details>
+        <summary>What can I try today?</summary>
+        <p>The Mac prototype archives supported video exports, verifies original recovery, and creates smaller copies for manual import. Live external-drive and cloud recovery tests are pending.</p>
+      </details>
+      <details>
+        <summary>Will viewing copies appear in Memories?</summary>
+        <p>The prototype checks supported capture details in the exported files. Apple Photos controls when an item appears in Memories or Featured Photos. The iPhone import is still being tested.</p>
+      </details>
+    </section>
+    <section class="shell section-space beta-section" id="beta" aria-labelledby="beta-title">
+      <h2 id="beta-title">Early access</h2>
+      <!-- local-signup-start -->
+      <form class="signup" action="/waitlist" method="post">
+        <label for="email">Get beta updates</label>
+        <div class="signup-fields">
+          <input type="email" id="email" name="email" autocomplete="email" placeholder="you@example.com" maxlength="254" required aria-describedby="signup-note">
+          <button type="submit">Join the waitlist</button>
+        </div>
+        <!-- signup-status -->
+        <p class="fine-print" id="signup-note">Your email is used for beta updates.</p>
+      </form>
+      <!-- local-signup-end -->
     </section>
   </main>
   <footer class="shell footer">

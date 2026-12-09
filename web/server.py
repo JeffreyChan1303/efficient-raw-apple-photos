@@ -76,7 +76,8 @@ class WaitlistHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'")
+                         "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; "
+                         "form-action 'self'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -87,11 +88,15 @@ class WaitlistHandler(BaseHTTPRequestHandler):
             status = parse_qs(request.query).get("signup", [""])[0]
             body = html.replace("<!-- signup-status -->", SIGNUP_STATUS.get(status, ""))
             self.respond(HTTPStatus.OK, body.encode("utf-8"), "text/html; charset=utf-8")
-        elif request.path == "/demo":
+        elif request.path in ("/demo", "/demo/"):
             self.respond(HTTPStatus.OK, (ROOT / "demo.html").read_bytes(),
                          "text/html; charset=utf-8")
         elif request.path == "/styles.css":
             self.respond(HTTPStatus.OK, (ROOT / "styles.css").read_bytes(), "text/css; charset=utf-8")
+        elif request.path == "/demo.js":
+            self.respond(HTTPStatus.OK, (ROOT / "demo.js").read_bytes(), "text/javascript; charset=utf-8")
+        elif request.path == "/coastal-inlet.jpg":
+            self.respond(HTTPStatus.OK, (ROOT / "coastal-inlet.jpg").read_bytes(), "image/jpeg")
         else:
             self.respond(HTTPStatus.NOT_FOUND, b"Not found.", "text/plain; charset=utf-8")
 

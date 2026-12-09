@@ -20,8 +20,17 @@ HTTP integration tests, run:
 PYTHONPATH=src python3 -m unittest discover -s web -v
 ```
 
-The landing page preview accepts local test signups. Public hosting, sending
-emails, billing, Photos access, and media uploads are outside this prototype.
+The landing page accepts local test signups. To package the landing page and
+interactive demo for static hosting, build into a new directory:
+
+```sh
+python3 web/build_preview.py /path/to/new/dist
+```
+
+Deploy the output as a static site. The hosted preview replaces the local signup
+form with a beta status message. The build includes only the marketing pages
+and their assets. Signup storage, the archive dashboard, and personal media
+stay local.
 
 ## Personal archive
 

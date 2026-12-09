@@ -304,3 +304,76 @@ h1 {
   .archive-sidebar { display: flex; flex-wrap: wrap; gap: .28rem; border-right: 0; border-bottom: 1px solid var(--hairline); padding: .5rem; }
   .archive-sidebar a { padding: .35rem .45rem; }
 }
+
+.marketing {
+  --text: #192b24;
+  --page: #f6f8f4;
+  --subtle: #4a5f54;
+  background: var(--page);
+  color: var(--text);
+}
+.site-nav, .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1.35rem; }
+.marketing .hero { min-height: 0; padding-block: clamp(3rem, 7vw, 6rem) 2.5rem; gap: 1.15rem 3.5rem; }
+.hero-actions { margin-top: 1.8rem; }
+.primary-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.1rem;
+  padding: .65rem 1.15rem;
+  border-radius: .6rem;
+  color: #fff;
+  background: #203f32;
+  font-weight: 700;
+  text-decoration: none;
+}
+.primary-link:hover { background: #355e4b; }
+.hero-sample {
+  margin: 0;
+  border-radius: 1.15rem;
+  overflow: hidden;
+  background: #203f32;
+  color: #f2f8f2;
+  box-shadow: 0 1.5rem 2.5rem -1.8rem #18392c99;
+}
+.hero-sample img { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: cover; }
+.hero-sample figcaption, .copy-grid, .demo-estimates { display: grid; grid-template-columns: 1fr 1fr; }
+.hero-sample figcaption { padding: .9rem 1.25rem 1.1rem; gap: 1rem; }
+.hero-sample figcaption strong, .demo-estimates strong { display: block; font-size: clamp(1.4rem, 3vw, 2.2rem); letter-spacing: -.045em; }
+.hero-sample figcaption span + span { border-left: 1px solid #698776; padding-left: 1rem; }
+.sample-note { grid-column: 2; margin: 0; font-size: .85rem; color: var(--subtle); }
+.section-space { padding-block: clamp(2.1rem, 5vw, 4rem); border-top: 1px solid var(--hairline); }
+.section-heading { margin-bottom: 1.45rem; }
+.section-heading h2, .beta-section h2 { margin: 0; font-size: clamp(1.7rem, 3.5vw, 2.85rem); letter-spacing: -.045em; }
+.section-heading p, .marketing details p, .demo-calculator p { color: var(--subtle); line-height: 1.6; }
+.copy-grid { gap: 1rem; margin: 0 0 1.25rem; }
+.copy-grid > div { border: 1px solid var(--hairline); background: #fff; border-radius: .8rem; padding: 1.3rem; }
+.copy-grid dt { font-weight: 740; font-size: 1.1rem; }
+.copy-grid dd { margin: .55rem 0 0; color: var(--subtle); line-height: 1.65; }
+.marketing details { border-bottom: 1px solid var(--hairline); }
+.marketing summary { padding: .9rem 0; font-weight: 690; cursor: pointer; }
+.marketing details p { margin: 0 0 1.15rem; max-width: 68ch; }
+.beta-section .signup { margin-top: 1.2rem; }
+.demo-calculator {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 1.5rem;
+  margin-block: 2rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  background: #eaf0e8;
+  border-radius: 1rem;
+}
+.demo-calculator h2 { margin: 0 0 1.1rem; font-size: 1.3rem; letter-spacing: -.035em; }
+.demo-calculator label { display: flex; justify-content: space-between; gap: 1rem; }
+.demo-calculator input { width: 100%; min-height: 1.75rem; accent-color: #27533e; }
+.demo-calculator p { margin: .35rem 0 0; }
+.demo-estimates { gap: .9rem; padding: 1rem; background: #fff; border-radius: .7rem; }
+@media (max-width: 48rem) {
+  .marketing .hero, .demo-calculator { grid-template-columns: 1fr; }
+  .sample-note { grid-column: 1; }
+}
+@media (max-width: 36rem) {
+  .copy-grid { grid-template-columns: 1fr; }
+  .marketing .site-nav { gap: .75rem; }
+  .hero-sample figcaption { font-size: .875rem; }
+}

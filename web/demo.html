@@ -6,18 +6,33 @@
   <title>How the archive works | Photos Archive</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="marketing">
   <header class="masthead">
     <div class="shell masthead-inner">
       <a class="wordmark" href="/" aria-label="Photos Archive home">
         <span class="brand-mark" aria-hidden="true"></span> Photos Archive
       </a>
-      <a class="nav-link" href="/#beta">Get beta updates <span aria-hidden="true">↗</span></a>
+      <nav class="site-nav" aria-label="Main navigation">
+      <a class="nav-link" href="/">Home</a>
+      <a class="nav-link" href="/#beta">Beta</a>
+    </nav>
     </div>
   </header>
   <main class="shell pipeline-demo">
     <h1>Follow a video through the archive</h1>
     <p class="lead">See what stays full quality, what goes into Apple Photos, and what comes back when you restore.</p>
+    <section class="demo-calculator" aria-labelledby="calculator-heading">
+      <div>
+        <h2 id="calculator-heading">Estimate the space you could save</h2>
+        <label for="original-size">Original size <strong id="size-label">2 GB</strong></label>
+        <input type="range" id="original-size" min="1" max="20" value="2" step=".5">
+        <p>Estimates use the prototype sample’s compression ratio. Results vary by video.</p>
+      </div>
+      <div class="demo-estimates" aria-live="polite">
+        <span>Viewing copy <strong id="estimated-copy">150 MB</strong></span>
+        <span>Potential savings <strong id="estimated-savings">1.85 GB</strong></span>
+      </div>
+    </section>
     <figure class="pipeline-map" aria-labelledby="pipeline-caption">
       <figcaption id="pipeline-caption">Example workflow · No personal media</figcaption>
       <div class="pipeline-node pipeline-source">
@@ -45,5 +60,7 @@
     </figure>
     <p class="pipeline-footnote">During the beta, keep the original Photos item while you test playback, sync, and recovery.</p>
   </main>
+  <footer class="shell footer"><a class="nav-link" href="/">Back to Photos Archive</a></footer>
+  <script src="/demo.js" defer></script>
 </body>
 </html>
