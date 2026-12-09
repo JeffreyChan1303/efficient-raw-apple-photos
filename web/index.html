@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Join the beta for a Mac companion that archives full-quality originals and keeps smaller copies in Apple Photos.">
-  <title>Photos Archive | Beta waitlist</title>
+  <title>Photos Archive | Keep the original</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -17,17 +17,17 @@
       <a class="nav-link" href="#workflow">How it works <span aria-hidden="true">↓</span></a>
     </div>
   </header>
-  <main>
+  <main id="main">
     <div class="shell hero">
       <section class="intro" aria-labelledby="title">
         <h1 id="title">Keep your originals.<br>Make room in Photos.</h1>
-        <p class="lead">A Mac companion in development for archiving full-quality camera files and keeping smaller viewing copies in Apple Photos.</p>
+        <p class="lead">Keep a smaller copy to browse in Apple Photos. Save the full-quality ProRes or RAW original for when you want to edit it again.</p>
 
         <form class="signup" id="beta" action="/waitlist" method="post">
-          <label for="email">Join the beta waitlist</label>
+          <label for="email">Get beta updates</label>
           <div class="signup-fields">
             <input type="email" id="email" name="email" autocomplete="email" placeholder="you@example.com" maxlength="254" required aria-describedby="signup-note">
-            <button type="submit">Join waitlist <span aria-hidden="true">↗</span></button>
+            <button type="submit">Subscribe <span aria-hidden="true">↗</span></button>
           </div>
           <!-- signup-status -->
           <p class="fine-print" id="signup-note">We’ll use your email to contact you about the beta.</p>
@@ -56,6 +56,11 @@
         <p class="workflow-note">The beta will test recovery from the archive and how viewing copies appear in Photos.</p>
       </figure>
     </div>
+    <section class="shell product-detail" aria-labelledby="archive-title">
+      <h2 id="archive-title">Find the original when you need it</h2>
+      <p>The planned Mac companion brings your archived videos, backup records, and viewing copies together. You can check which S3 version was recorded for a file and find the original for recovery.</p>
+      <a class="nav-link" href="#beta">Get beta updates <span aria-hidden="true">↑</span></a>
+    </section>
   </main>
   <footer class="shell footer">
     <span>Photos Archive</span>

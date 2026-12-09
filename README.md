@@ -160,8 +160,8 @@ immutable local writes and recovery; `volume.py` owns external mount checks;
 `s3.py` owns the isolated AWS prototype; `catalog.py` owns the expendable search
 index; `config.py` rejects unsafe configuration; `cli.py` exposes safe demos.
 
-The [beta waitlist](web/README.md) is a local website preview. Run
-`python3 web/server.py` to open it at `http://127.0.0.1:8765`.
+The [web tools](web/README.md) include a product landing page with beta signup
+and a separate private dashboard for browsing video and S3 recovery records.
 
 Read [architecture](docs/ARCHITECTURE.md), [safety and threats](docs/SAFETY.md),
 [disaster recovery](docs/DISASTER_RECOVERY.md), [research](docs/RESEARCH.md), and

@@ -212,3 +212,23 @@ h1 {
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+.product-detail { padding-block: 2rem 4rem; border-top: 1px solid var(--hairline); }
+.product-detail h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); margin: 0; letter-spacing: -.045em; }
+.product-detail p { max-width: 53ch; color: var(--subtle); line-height: 1.65; }
+.library { padding-block: 3rem; }
+.library .lead { max-width: none; }
+.archive-search { max-width: 32rem; margin-top: 2rem; }
+.archive-search label { display: block; font-weight: 650; margin-bottom: .5rem; }
+.archive-search input, .archive-search button {
+  min-height: 2.8rem; border-radius: .55rem; border: 1px solid #a9b6a9; padding: .5rem .8rem;
+}
+.archive-search input { min-width: 0; width: 100%; }
+.archive-search button { background: var(--dark); color: var(--green); cursor: pointer; }
+.video-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.video-card { padding: 1.2rem; border: 1px solid var(--hairline); border-radius: .7rem; background: #fff; min-width: 0; }
+.video-card h2 { font-size: 1.15rem; margin: 0; overflow-wrap: anywhere; }
+.video-info, .video-card details { font-size: .88rem; color: var(--subtle); }
+.video-card summary { cursor: pointer; font-weight: 650; }
+.video-card li, .video-card code { overflow-wrap: anywhere; }
+.video-card video { display: block; width: 100%; margin-bottom: .75rem; border-radius: .35rem; }

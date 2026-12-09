@@ -1,0 +1,58 @@
+import http.client
+import tempfile
+import threading
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from archive_dashboard import create_server, demo_inventory
+
+
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.viewing_dir = Path(temporary.name)
+        videos = demo_inventory()
+        self.video = next(item for item in videos if item.resource.original_name == "Coastline.mov")
+        self.file = self.viewing_dir / f"{self.video.resource.sha256}.mov"
+        self.media_url = f"/viewing/{self.file.name}"
+        self.file.write_bytes(b"abcdefgh")
+        self.server = create_server(0, videos, demo=True, viewing_dir=self.viewing_dir)
+        self.addCleanup(self.server.server_close)
+        worker = threading.Thread(target=self.server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(self.server.shutdown)
+
+    def get(self, path, headers=None):
+        with closing(http.client.HTTPConnection("127.0.0.1", self.server.server_port,
+                                                timeout=5)) as client:
+            client.request("GET", path, headers=headers or {})
+            response = client.getresponse()
+            return response.status, dict(response.headers), response.read()
+
+    def test_search_shows_recorded_s3_version_for_matching_video(self):
+        status, _, body = self.get("/?q=coast")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Sample inventory", body)
+        self.assertIn(b"Coastline.mov", body)
+        self.assertIn(b"demo-v1", body)
+        self.assertIn(self.media_url.encode(), body)
+        self.assertNotIn(b"Weekend hike.mov", body)
+        self.assertNotIn(b"<script>", self.get("/?q=%3Cscript%3E")[2])
+
+    def test_only_known_regular_viewing_files_can_be_streamed(self):
+        status, headers, body = self.get(self.media_url, {"Range": "bytes=2-4"})
+        self.assertEqual((status, headers["Content-Range"], body), (206, "bytes 2-4/8", b"cde"))
+        self.assertEqual(self.get(self.media_url, {"Range": "bytes=-3"})[2], b"fgh")
+        self.assertEqual(self.get(self.media_url, {"Range": "bytes=100-"})[0], 416)
+        self.assertEqual(self.get("/viewing/" + "a" * 64 + ".mov")[0], 404)
+        self.file.unlink()
+        private = self.viewing_dir / "other.mov"
+        private.write_bytes(b"not approved")
+        self.file.symlink_to(private)
+        self.assertEqual(self.get(self.media_url)[0], 404)
+
+    def test_dashboard_refuses_non_loopback_host_header(self):
+        self.assertEqual(self.get("/", {"Host": "example.test"})[0], 403)

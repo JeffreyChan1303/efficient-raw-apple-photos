@@ -39,4 +39,4 @@ jobs:
         if: matrix.python == '3.13'
         run: python -m pip install "boto3==1.44.19" "botocore==1.44.19"
       - run: PYTHONPATH=src python -m unittest discover -s tests -v
-      - run: python -m unittest discover -s web -v
+      - run: PYTHONPATH=src python -m unittest discover -s web -v

@@ -62,6 +62,7 @@ class WaitlistTests(unittest.TestCase):
     def test_private_files_are_not_served(self):
         self.signup("beta@example.com")
         self.assertEqual(self.request("GET", "/styles.css")[0], 200)
-        for path in ("/state/waitlist.sqlite", "/server.py", "/README.md", "/../server.py"):
+        for path in ("/state/waitlist.sqlite", "/server.py", "/README.md", "/../server.py",
+                     "/archive_dashboard.py", "/viewing/" + "a" * 64 + ".mov"):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path)[0], 404)
