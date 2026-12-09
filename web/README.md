@@ -20,17 +20,21 @@ HTTP integration tests, run:
 PYTHONPATH=src python3 -m unittest discover -s web -v
 ```
 
-The landing page accepts local test signups. To package the landing page and
-interactive demo for static hosting, build into a new directory:
+The landing page accepts local test signups. For a static preview without a
+hosted waitlist, build the marketing pages into a new directory:
 
 ```sh
 python3 web/build_preview.py /path/to/new/dist
 ```
 
-Deploy the output as a static site. The hosted preview replaces the local signup
-form with a beta status message. The build includes only the marketing pages
-and their assets. Signup storage, the archive dashboard, and personal media
-stay local.
+For the hosted waitlist build, use `python3 web/build_hosted.py /path/to/new/dist`.
+The Worker requires a D1 binding named `DB` and the SQL migration in `web/drizzle`.
+It stores the email and signup time, treats repeat signups as success, and uses
+its own database. The archive dashboard, personal media, and local SQLite file
+are excluded from both builds. The deployed Site is owner-only while in review.
+
+Run `node --test web/test_hosted_waitlist.mjs` with Node.js 22.13 or newer to
+exercise the Worker with SQLite and the same migration used for hosting.
 
 ## Personal archive
 
