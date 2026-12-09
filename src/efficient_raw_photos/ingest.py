@@ -1,0 +1,139 @@
+"""Inventory and archive a user-selected folder of exported originals."""
+from __future__ import annotations
+
+import hashlib
+import os
+import stat
+import unicodedata
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import BinaryIO, Dict, Iterator, List, Tuple
+
+from .model import Manifest, Resource, SafetyError, canonical, digest
+from .storage import ObjectStore
+
+ORIGINAL_EXTENSIONS = frozenset({".dng", ".mov"})
+SIDECAR_EXTENSION = ".xmp"
+Fingerprint = Tuple[int, int, int, int, int]
+
+
+@dataclass(frozen=True)
+class IngestPlan:
+    manifests: Tuple[Manifest, ...]
+    skipped_names: Tuple[str, ...]
+
+
+@contextmanager
+def _open_folder(folder: Path) -> Iterator[int]:
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _fingerprint(info: os.stat_result) -> Fingerprint:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _source_fingerprint(directory: int, name: str) -> Fingerprint:
+    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode):
+        raise SafetyError("An export original or sidecar is not a regular file")
+    return _fingerprint(info)
+
+
+@contextmanager
+def _open_source(directory: int, name: str, expected: Fingerprint) -> Iterator[BinaryIO]:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or _fingerprint(info) != expected:
+            raise SafetyError("An export file changed before it could be read")
+        yield source
+        if (_fingerprint(os.fstat(source.fileno())) != expected
+                or _source_fingerprint(directory, name) != expected):
+            raise SafetyError("An export file changed while it was being read")
+
+
+def _groups(names: List[str]) -> Tuple[List[Tuple[str, ...]], Tuple[str, ...]]:
+    by_stem: Dict[str, List[str]] = {}
+    for name in sorted(names):
+        stem = unicodedata.normalize("NFC", Path(name).stem).casefold()
+        by_stem.setdefault(stem, []).append(name)
+
+    accepted = []
+    skipped = []
+    for siblings in by_stem.values():
+        originals = [name for name in siblings
+                     if Path(name).suffix.lower() in ORIGINAL_EXTENSIONS]
+        if not originals:
+            skipped.extend(siblings)
+            continue
+        sidecars = [name for name in siblings if Path(name).suffix.lower() == SIDECAR_EXTENSION]
+        if len(originals) > 1 or len(sidecars) > 1 or len(siblings) > len(originals) + len(sidecars):
+            raise SafetyError("An export contains ambiguous same-stem resources")
+        accepted.append((originals[0], *sidecars))
+    return accepted, tuple(sorted(skipped))
+
+
+def _inventory(directory: int) -> Tuple[IngestPlan, Fingerprint, Dict[str, Fingerprint]]:
+    folder_state = _fingerprint(os.fstat(directory))
+    groups, skipped_names = _groups(os.listdir(directory))
+    snapshots = {name: _source_fingerprint(directory, name)
+                 for group in groups for name in group}
+    manifests = []
+    for group in groups:
+        resources = []
+        for index, name in enumerate(group):
+            with _open_source(directory, name, snapshots[name]) as source:
+                sha256, size = digest(source)
+            if size == 0:
+                raise SafetyError("An export original or sidecar is empty")
+            resources.append(Resource(sha256, size, name, "xmp" if index else "original"))
+        original = resources[0]
+        identifier = hashlib.sha256(canonical([original.original_name, original.sha256])).hexdigest()
+        manifests.append(Manifest("folder-export:" + identifier, tuple(resources), {
+            "source": "folder-export",
+        }))
+
+    _check_snapshot(directory, folder_state, snapshots)
+    return IngestPlan(tuple(manifests), skipped_names), folder_state, snapshots
+
+
+def _check_snapshot(directory: int, folder_state: Fingerprint,
+                    snapshots: Dict[str, Fingerprint]) -> None:
+    for name, expected in snapshots.items():
+        if _source_fingerprint(directory, name) != expected:
+            raise SafetyError("An export file changed during ingest")
+    if _fingerprint(os.fstat(directory)) != folder_state:
+        raise SafetyError("The export folder inventory changed during ingest")
+
+
+def plan_ingest(folder: Path) -> IngestPlan:
+    """Read a flat export folder, hash its selected files and report skipped entries."""
+    with _open_folder(folder) as directory:
+        plan, _, _ = _inventory(directory)
+        return plan
+
+
+def archive_ingest(folder: Path, store: ObjectStore) -> IngestPlan:
+    """Copy verified resources, then publish their portable manifests."""
+    with _open_folder(folder) as directory:
+        if os.path.samestat(os.fstat(directory), os.fstat(store.fd)):
+            raise SafetyError("The export folder and archive directory must differ")
+        plan, folder_state, snapshots = _inventory(directory)
+        if not plan.manifests:
+            raise SafetyError("The export folder contains no supported originals")
+        for manifest in plan.manifests:
+            for resource in manifest.resources:
+                name = resource.original_name
+                with _open_source(directory, name, snapshots[name]) as source:
+                    store.put_resource(resource, source)
+
+        # Publish the inventory after every copied resource and source snapshot passes.
+        _check_snapshot(directory, folder_state, snapshots)
+        for manifest in plan.manifests:
+            store.put_manifest(manifest)
+        return plan

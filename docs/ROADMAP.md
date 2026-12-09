@@ -1,6 +1,14 @@
 # Roadmap and release gates
 
-## Phase 1: safe foundation — current milestone
+## Manual pilot
+
+Use disposable exports to verify a full-quality original can be archived and
+recovered and that a smaller copy can be brought into Photos with the right
+capture date and location. On an iPhone, check that the imported copy can surface
+in Featured Photos or an automatically generated Memory. Selection may change
+over time. Keep the existing Photos originals during the pilot.
+
+## Phase 1: safe foundation
 
 Implemented: modular Python core, strict dry-run CLI/configuration, generated-data
 proof of concept, local immutable writes/restores, manifest index, isolated S3

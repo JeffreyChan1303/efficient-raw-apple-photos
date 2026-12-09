@@ -1,0 +1,214 @@
+:root {
+  color-scheme: light;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #193227;
+  background: #f7f8f1;
+  --page: #f7f8f1;
+  --text: #193227;
+  --subtle: #475950;
+  --hairline: #d9ded4;
+  --dark: #172d23;
+  --green: #d8f7a4;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; }
+button, input { font: inherit; }
+a { color: inherit; }
+
+:focus-visible {
+  outline: 3px solid #587d29;
+  outline-offset: 4px;
+}
+
+.shell { width: min(100% - 6rem, 72rem); margin-inline: auto; }
+.masthead { border-bottom: 1px solid var(--hairline); }
+.masthead-inner, .footer { display: flex; justify-content: space-between; align-items: center; }
+.masthead-inner { min-height: 4.75rem; gap: 1.25rem; }
+.wordmark, .nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  text-decoration: none;
+}
+.wordmark { font-weight: 750; letter-spacing: -.025em; }
+.nav-link { font-size: .9rem; font-weight: 650; color: var(--subtle); }
+.nav-link:hover { text-decoration: underline; text-underline-offset: .21em; }
+.brand-mark {
+  display: inline-block;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: .46rem;
+  background: var(--dark);
+  position: relative;
+}
+.brand-mark::before, .brand-mark::after {
+  content: "";
+  position: absolute;
+  width: .66rem;
+  height: .66rem;
+  transform: rotate(45deg);
+  border: 1px solid var(--green);
+  border-radius: .11rem;
+  left: .52rem;
+  top: .42rem;
+}
+.brand-mark::after { top: .62rem; border-top-color: transparent; border-left-color: transparent; }
+
+.hero {
+  min-height: 39rem;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  align-items: center;
+  gap: clamp(2.2rem, 5vw, 5.5rem);
+  padding-block: clamp(4rem, 9vw, 8rem);
+}
+.intro { min-width: 0; }
+h1 {
+  margin: 0;
+  font-size: clamp(2.4rem, 4.7vw, 4.6rem);
+  font-weight: 710;
+  line-height: 1.03;
+  letter-spacing: -.065em;
+  text-wrap: balance;
+}
+.lead {
+  max-width: 35ch;
+  margin: 1.5rem 0 0;
+  color: var(--subtle);
+  font-size: clamp(1.05rem, 1.5vw, 1.2rem);
+  line-height: 1.65;
+}
+.signup { margin-top: 2.4rem; max-width: 32rem; scroll-margin-top: 2rem; }
+.signup label { display: block; font-size: .93rem; font-weight: 720; margin-bottom: .65rem; }
+.signup-fields { display: flex; gap: .55rem; }
+.signup input, .signup button {
+  min-height: 3.16rem;
+  border-radius: .55rem;
+  border: 1px solid #a9b6a9;
+}
+.signup input {
+  width: 100%;
+  min-width: 0;
+  padding: .7rem .8rem;
+  color: var(--text);
+  background: #fff;
+}
+.signup button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .5rem;
+  padding: .7rem 1rem;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--green);
+  background: var(--dark);
+  border-color: var(--dark);
+  font-size: .94rem;
+  font-weight: 710;
+}
+.signup button:hover { background: #294937; }
+.fine-print, .status { font-size: .835rem; line-height: 1.45; margin: .7rem 0 0; }
+.fine-print { color: var(--subtle); }
+.status { font-weight: 700; }
+.status-error { color: #a02d24; }
+
+.workflow-card {
+  margin: 0;
+  padding: clamp(1.65rem, 3.15vw, 2.5rem);
+  color: #f6f8ee;
+  background: #172d23;
+  background-image: radial-gradient(ellipse at 97% 6%, #2e4932 0%, transparent 58%);
+  border: 1px solid #263b2d;
+  border-radius: 1.4rem;
+  box-shadow: 0 1.35rem 3rem -1.9rem #13271e88;
+  scroll-margin-top: 1rem;
+  min-width: 0;
+}
+.workflow-card figcaption { font-size: .91rem; font-weight: 710; color: var(--green); }
+.media-file {
+  display: flex;
+  align-items: center;
+  gap: .95rem;
+  margin: 1.55rem 0 0;
+  padding: 1rem;
+  background: #2a4636;
+  border: 1px solid #537159;
+  border-radius: .75rem;
+}
+.media-file strong, .media-file div > span, .destination strong, .destination > span:last-child { display: block; }
+.media-file div > span, .destination > span:last-child, .workflow-note {
+  color: #c6d8c8;
+  line-height: 1.45;
+  font-size: .85rem;
+}
+.file-symbol {
+  display: grid;
+  place-items: center;
+  width: 2.55rem;
+  height: 2.55rem;
+  border-radius: .55rem;
+  background: var(--green);
+  color: var(--dark);
+  font-size: 1.4rem;
+  line-height: 1;
+}
+.branch { position: relative; height: 2rem; color: #83a480; }
+.branch::before, .branch::after { content: ""; position: absolute; }
+.branch::before { top: 0; left: 50%; height: 50%; border-left: 1px solid; }
+.branch::after { inset: 50% 24% 0; border: 1px solid; border-bottom: 0; border-radius: .4rem .4rem 0 0; }
+.destinations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.destination {
+  padding: .95rem .85rem;
+  background: #233b2d;
+  border: 1px solid #4d6e54;
+  border-radius: .7rem;
+}
+.destination strong { font-size: .92rem; margin-top: .5rem; }
+.destination > span:last-child { margin-top: .3rem; }
+.destination-symbol {
+  display: block;
+  width: 1.2rem;
+  height: .94rem;
+  border: 1px solid #c2dc9c;
+  border-radius: .19rem;
+  color: var(--green);
+  position: relative;
+}
+.archive-symbol::after {
+  content: "";
+  position: absolute;
+  inset: 55% 0 0;
+  border-top: 1px solid #c2dc9c;
+}
+.photos-symbol { border-radius: 100%; width: .96rem; height: .96rem; box-shadow: .26rem .14rem 0 -.08rem #233b2d, .27rem .17rem 0 -.05rem #c2dc9c; }
+.workflow-note { margin: 1.25rem 0 0; max-width: 38ch; }
+
+.footer {
+  border-top: 1px solid var(--hairline);
+  color: var(--subtle);
+  font-size: .86rem;
+  gap: 1rem;
+  padding-block: 1.4rem 1.7rem;
+}
+.footer span:first-child { font-weight: 700; color: var(--text); }
+
+@media (max-width: 56rem) {
+  .shell { width: min(100% - 3.5rem, 42rem); }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 2.8rem; min-height: auto; }
+  h1 { font-size: clamp(2.7rem, 7vw, 4.2rem); }
+}
+@media (max-width: 28rem) {
+  .shell { width: calc(100% - 2rem); }
+  .hero { padding-block: 3rem; gap: 2.3rem; }
+  h1 { font-size: clamp(2.3rem, 10vw, 3.1rem); }
+  .signup-fields { flex-direction: column; }
+  .footer { flex-wrap: wrap; gap: .45rem; }
+  .workflow-card { padding: 1.25rem; }
+  .destination { padding-inline: .65rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

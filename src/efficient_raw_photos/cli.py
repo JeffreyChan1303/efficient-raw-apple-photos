@@ -1,4 +1,4 @@
-"""Plan, exercise the demo, restore a file, or check archived HDD bytes."""
+"""Plan, ingest, verify, and restore a manually selected media archive."""
 from __future__ import annotations
 
 import argparse
@@ -13,10 +13,12 @@ from typing import Iterable, Optional, Sequence
 
 from .catalog import Catalog
 from .config import Config
+from .ingest import archive_ingest, plan_ingest
 from .model import Manifest, Resource, SafetyError, removal_recommendations
 from .recovery import restore_original
 from .restore_journal import RestoreJournal
 from .storage import ObjectStore
+from .viewing_copy import create_viewing_copy
 from .volume import ExternalVolume
 
 
@@ -83,13 +85,21 @@ def _scrub_manifests(store: ObjectStore, manifests: Iterable[Manifest], *,
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", choices=("plan", "demo", "restore-local", "scrub-local"),
-                        default="plan")
+    parser.add_argument(
+        "command", nargs="?",
+        choices=("plan", "demo", "ingest-plan", "archive-local", "viewing-copy",
+                 "restore-local", "scrub-local"),
+        default="plan",
+    )
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--source-folder", type=Path, help="Flat folder of unmodified exports")
+    parser.add_argument("--list-inputs", action="store_true",
+                        help="Include private filenames in ingest-plan output")
+    parser.add_argument("--source-video", type=Path, help="Original video for viewing-copy")
     parser.add_argument("--manifest", type=Path, help="HDD manifest for restore-local or scrub-local")
     parser.add_argument("--all", action="store_true", help="Check all archived manifests for scrub-local")
     parser.add_argument("--resource-index", type=int, help="Zero-based resource in the manifest")
-    parser.add_argument("--destination", type=Path, help="New output file for restore-local")
+    parser.add_argument("--destination", type=Path, help="New output file for restore-local or viewing-copy")
     parser.add_argument("--restore-journal", type=Path,
                         help="Optional private SQLite journal for restore-local")
     args = parser.parse_args(argv)
@@ -97,10 +107,46 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("--restore-journal requires restore-local")
     if args.all and args.command != "scrub-local":
         parser.error("--all requires scrub-local")
+    if args.source_folder is not None and args.command not in ("ingest-plan", "archive-local"):
+        parser.error("--source-folder requires ingest-plan or archive-local")
+    if args.list_inputs and args.command != "ingest-plan":
+        parser.error("--list-inputs requires ingest-plan")
+    if args.source_video is not None and args.command != "viewing-copy":
+        parser.error("--source-video requires viewing-copy")
     try:
         config = Config.load(args.config) if args.config else Config()
         if args.command == "demo":
             result = demo()
+        elif args.command in ("ingest-plan", "archive-local"):
+            if args.source_folder is None:
+                parser.error(f"{args.command} requires --source-folder")
+            if args.command == "ingest-plan":
+                ingest = plan_ingest(args.source_folder)
+                event = "ingest_planned"
+            else:
+                if not config.mount_path or not config.volume_uuid:
+                    parser.error("archive-local requires a configured external volume")
+                volume = ExternalVolume(Path(config.mount_path), config.volume_uuid, config.archive_name)
+                with ObjectStore.on_volume(volume) as store:
+                    ingest = archive_ingest(args.source_folder, store)
+                event = "local_archive_verified"
+            result = {"event": event, "assets": len(ingest.manifests),
+                      "manifest_ids": [manifest.identifier for manifest in ingest.manifests],
+                      "skipped_entries": len(ingest.skipped_names)}
+            if args.list_inputs:
+                result["inputs"] = [
+                    [resource.original_name for resource in manifest.resources]
+                    for manifest in ingest.manifests
+                ]
+                result["skipped_names"] = list(ingest.skipped_names)
+        elif args.command == "viewing-copy":
+            if args.source_video is None or args.destination is None:
+                parser.error("viewing-copy requires --source-video and --destination")
+            copy = create_viewing_copy(args.source_video, args.destination)
+            result = {"event": "viewing_copy_created", "original_bytes": copy.original_bytes,
+                      "viewing_bytes": copy.viewing_bytes,
+                      "capture_date_verified": copy.capture_date_verified,
+                      "location_verified": copy.location_verified}
         elif args.command == "scrub-local":
             if not config.mount_path or not config.volume_uuid:
                 parser.error("scrub-local requires a configured volume")
