@@ -45,5 +45,7 @@ local copies stored under `<original SHA-256>.mov`. The `viewing-copy` CLI
 can name and check these copies against a selected manifest and resource index.
 The selected video's **Download viewing copy** button saves a named local file
 for AirDrop or manual import. Verify playback and capture details on the iPhone.
+The inspector compares the archived original and viewing copy sizes. Potential
+space savings show the difference between the files before any changes in Photos.
 The dashboard does not expose credentials, archives, or viewing files to the
 landing page.

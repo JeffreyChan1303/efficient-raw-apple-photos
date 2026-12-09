@@ -39,6 +39,8 @@ class DashboardTests(unittest.TestCase):
         self.assertIn(b"Coastline.mov", body)
         self.assertIn(b"demo-v1", body)
         self.assertIn(self.media_url.encode(), body)
+        self.assertIn(b"<dt>Viewing copy size</dt><dd>8 bytes</dd>", body)
+        self.assertIn(b"<dt>Potential space savings</dt>", body)
         self.assertNotIn(b"Weekend hike.mov", body)
         self.assertNotIn(b"<script>", self.get("/?q=%3Cscript%3E")[2])
 
@@ -53,6 +55,8 @@ class DashboardTests(unittest.TestCase):
         private.write_bytes(b"not approved")
         self.file.symlink_to(private)
         self.assertEqual(self.get(self.media_url)[0], 404)
+        self.assertNotIn(b"Download viewing copy", self.get("/?q=coast")[2])
+        self.assertIn(b"0 of 3 videos", self.get("/?collection=viewing")[2])
 
     def test_download_uses_a_readable_filename_and_serves_only_the_viewing_copy(self):
         url = f"/download/{self.video.identifier}"

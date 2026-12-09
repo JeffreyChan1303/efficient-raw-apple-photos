@@ -97,7 +97,17 @@ def _size(size: int) -> str:
     return f"{size:,} bytes"
 
 
-def _details(video: Video, has_preview: bool) -> str:
+def _viewing_size(path: Path) -> int | None:
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if stat.S_ISREG(info.st_mode) and info.st_size > 0:
+        return info.st_size
+    return None
+
+
+def _details(video: Video, viewing_size: int | None) -> str:
     resource = video.resource
     name = escape(resource.original_name)
     preview = (
@@ -105,9 +115,15 @@ def _details(video: Video, has_preview: bool) -> str:
         f'src="/viewing/{resource.sha256}.mov"></video>'
         f'<div class="viewing-handoff"><a href="/download/{video.identifier}">Download viewing copy</a>'
         '<p>AirDrop the downloaded file to your iPhone, then confirm it opens in Photos.</p></div>'
-        if has_preview
+        if viewing_size is not None
         else '<p class="inspector-empty">No local viewing copy</p>'
     )
+    viewing_details = ""
+    if viewing_size is not None:
+        viewing_details = f"<dt>Viewing copy size</dt><dd>{_size(viewing_size)}</dd>"
+        difference = resource.size - viewing_size
+        if difference > 0:
+            viewing_details += f"<dt>Potential space savings</dt><dd>{_size(difference)}</dd>"
     receipts = "".join(
         f"<li>{escape(upload.bucket)}<br><code>{escape(upload.version_id)}</code></li>"
         for upload in video.uploads
@@ -116,6 +132,7 @@ def _details(video: Video, has_preview: bool) -> str:
     return f"""<h2>{name}</h2>
     {preview}<dl>
       <dt>Original size</dt><dd>{_size(resource.size)}</dd>
+      {viewing_details}
       <dt>Local inventory</dt><dd>{"Manifest found" if video.local_manifest else "No local manifest found"}</dd>
       <dt>Original SHA-256</dt><dd><code>{resource.sha256}</code></dd>
       <dt>Manifest</dt><dd><code>{video.manifest_id}</code></dd>
@@ -124,14 +141,14 @@ def _details(video: Video, has_preview: bool) -> str:
     <h3>Recorded S3 versions</h3>{storage}"""
 
 
-def render(videos: tuple[Video, ...], query: str, demo: bool, preview_ids: set[str], *,
+def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dict[str, int], *,
            collection: str = "all", sort: str = "name", descending: bool = False,
            selected_id: str = "") -> str:
     filters = {
         "all": lambda _: True,
         "local": lambda item: item.local_manifest,
         "s3": lambda item: bool(item.uploads),
-        "viewing": lambda item: item.resource.sha256 in preview_ids,
+        "viewing": lambda item: item.resource.sha256 in viewing_sizes,
     }
     collection = collection if collection in filters else "all"
     sort = sort if sort in SORT_KEYS else "name"
@@ -174,7 +191,7 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, preview_ids: set[s
         )
     body = "".join(rows) or '<tr><td colspan="3">No videos match your search.</td></tr>'
     label = "Sample inventory" if demo else "Private archive"
-    details = (_details(selected, selected.resource.sha256 in preview_ids) if selected
+    details = (_details(selected, viewing_sizes.get(selected.resource.sha256)) if selected
                else "<p>Select a video to see its details.</p>")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -239,10 +256,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if request.path == "/":
             params = parse_qs(request.query)
             query = params.get("q", [""])[0][:200]
-            available = {identifier for identifier in ids if self.viewing_dir is not None
-                         and (self.viewing_dir / f"{identifier}.mov").is_file()}
+            viewing_sizes = {}
+            if self.viewing_dir is not None:
+                for identifier in ids:
+                    size = _viewing_size(self.viewing_dir / f"{identifier}.mov")
+                    if size is not None:
+                        viewing_sizes[identifier] = size
             page = render(
-                self.videos, query, self.demo, available,
+                self.videos, query, self.demo, viewing_sizes,
                 collection=params.get("collection", ["all"])[0],
                 sort=params.get("sort", ["name"])[0],
                 descending=params.get("direction", ["asc"])[0] == "desc",
