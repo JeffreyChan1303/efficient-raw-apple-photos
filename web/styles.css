@@ -368,6 +368,7 @@ h1 {
 .demo-calculator h2 { margin: 0 0 1.1rem; font-size: 1.3rem; letter-spacing: -.035em; }
 .demo-calculator label { display: flex; justify-content: space-between; gap: 1rem; }
 .demo-calculator input { width: 100%; min-height: 1.75rem; accent-color: #27533e; }
+.demo-calculator select { width: 100%; min-height: 2.75rem; margin: .35rem 0 .8rem; padding: .35rem .55rem; border: 1px solid #a9b6a9; border-radius: .45rem; background: #fff; color: inherit; font: inherit; }
 .demo-calculator p { margin: .35rem 0 0; }
 .demo-estimates { gap: .9rem; padding: 1rem; background: #fff; border-radius: .7rem; }
 @media (max-width: 48rem) {

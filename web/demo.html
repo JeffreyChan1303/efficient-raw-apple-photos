@@ -23,10 +23,15 @@
     <p class="lead">See what stays full quality, what goes into Apple Photos, and what comes back when you restore.</p>
     <section class="demo-calculator" aria-labelledby="calculator-heading">
       <div>
-        <h2 id="calculator-heading">Estimate the space you could save</h2>
+        <h2 id="calculator-heading">Compare archive options</h2>
+        <label for="archive-mode">Workflow</label>
+        <select id="archive-mode">
+          <option value="viewing">Archive + smaller viewing copy</option>
+          <option value="archive-only">Archive only</option>
+        </select>
         <label for="original-size">Original size <strong id="size-label">2 GB</strong></label>
         <input type="range" id="original-size" min="1" max="20" value="2" step=".5">
-        <p>Estimates use the prototype sample’s compression ratio. Results vary by video.</p>
+        <p id="estimate-note">Viewing-copy estimates use one ProRes test clip. Actual savings vary.</p>
       </div>
       <div class="demo-estimates" aria-live="polite">
         <span>Viewing copy <strong id="estimated-copy">150 MB</strong></span>
@@ -53,7 +58,7 @@
         </section>
         <section class="pipeline-node pipeline-photo">
           <h2>Smaller viewing copy</h2>
-          <p>Encode a supported video, check its capture details, then review and import the copy into Photos.</p>
+          <p>Create a smaller copy for Photos when it saves meaningful space. For compact clips, keep the original in Photos and archive it as-is.</p>
           <span class="pipeline-outcome">Apple Photos → Browse on iPhone</span>
         </section>
       </div>

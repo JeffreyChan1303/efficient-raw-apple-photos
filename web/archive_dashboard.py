@@ -112,14 +112,29 @@ def _viewing_size(path: Path) -> int | None:
     return None
 
 
-def _details(video: Video, viewing_size: int | None, local_status: str | None) -> str:
+def _local_original_status(archive_dir: Path, resource: Resource) -> tuple[str, bool]:
+    try:
+        with ObjectStore.in_staging_directory(archive_dir) as store, store.open_resource(resource) as source:
+            if os.fstat(source.fileno()).st_size != resource.size:
+                return "Local file size differs from the manifest", False
+    except FileNotFoundError:
+        return "Manifest found, local file missing", False
+    except (OSError, SafetyError):
+        return "Manifest found, local file unreadable", False
+    return "Local file found, checksum checked at download", True
+
+
+def _details(video: Video, viewing_size: int | None, original_status: str, can_restore: bool) -> str:
     resource = video.resource
     name = escape(resource.original_name)
     preview = (
         f'<video controls preload="none" aria-label="Viewing copy of {name}" '
         f'src="/viewing/{resource.sha256}.mov"></video>'
         f'<div class="viewing-handoff"><a href="/download/{video.identifier}">Download viewing copy</a>'
-        '<p>AirDrop the copy to your iPhone. Check playback, audio, orientation, capture date, and location in Photos. Keep the original during the pilot.</p></div>'
+        '<details><summary>Check the copy on your iPhone</summary>'
+        '<ol><li>AirDrop the viewing copy and open it in Photos.</li>'
+        '<li>Play it and check the sound, orientation, capture date, and location where available.</li>'
+        '<li>Keep the original in Photos throughout the pilot.</li></ol></details></div>'
         if viewing_size is not None
         else '<p class="inspector-empty">No local viewing copy. Viewing copies are optional.</p>'
     )
@@ -133,31 +148,31 @@ def _details(video: Video, viewing_size: int | None, local_status: str | None) -
         f"<li>{escape(upload.bucket)}<br><code>{escape(upload.version_id)}</code></li>"
         for upload in video.uploads
     )
-    storage = f"<ul>{receipts}</ul>" if receipts else "<p>No S3 receipt found.</p>"
+    storage = (
+        f"<ul>{receipts}</ul><p>Receipts record uploads. A cloud restore checks whether the file can be recovered.</p>"
+        if receipts else "<p>No S3 receipt found.</p>"
+    )
     recovery = (
         f'<form class="viewing-handoff" method="post" action="/restore/{video.identifier}">'
         '<button type="submit">Download verified original</button>'
         '<p>The Mac checks the full file before the download starts. Large videos may take a moment.</p></form>'
-        if local_status == "Ready to verify" else ""
+        if can_restore else ""
     )
-    status = f"<dt>Local original</dt><dd>{local_status}</dd>" if local_status else ""
     return f"""<h2>{name}</h2>
     {preview}<dl>
       <dt>Original size</dt><dd>{_size(resource.size)}</dd>
       {viewing_details}
-      <dt>Local inventory</dt><dd>{"Manifest found" if video.local_manifest else "No local manifest found"}</dd>
-      {status}
+      <dt>Local original</dt><dd>{original_status}</dd>
       <dt>Original SHA-256</dt><dd><code>{resource.sha256}</code></dd>
       <dt>Manifest</dt><dd><code>{video.manifest_id}</code></dd>
       <dt>Resource index</dt><dd>{video.resource_index}</dd>
     </dl>{recovery}
-    <h3>Recorded S3 versions</h3>{storage}
-    <p>An upload receipt identifies a stored version. Recoverability is checked by restoring it.</p>"""
+    <h3>Recorded S3 versions</h3>{storage}"""
 
 
 def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dict[str, int], *,
            collection: str = "all", sort: str = "name", descending: bool = False,
-           selected_id: str = "", local_status: Callable[[Video], str] | None = None) -> str:
+           selected_id: str = "", inspect_original: Callable[[Resource], tuple[str, bool]] | None = None) -> str:
     filters = {
         "all": lambda _: True,
         "local": lambda item: item.local_manifest,
@@ -206,9 +221,14 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
         )
     body = "".join(rows) or '<tr><td colspan="3">No videos match your search.</td></tr>'
     label = "Sample inventory" if demo else "Private archive"
-    details = (_details(selected, viewing_sizes.get(selected.resource.sha256),
-                        local_status(selected) if local_status and selected.local_manifest else None) if selected
-               else "<p>Select a video to see its details.</p>")
+    details = "<p>Select a video to see its details.</p>"
+    if selected:
+        status, can_restore = "No local manifest found", False
+        if selected.local_manifest:
+            status = "Manifest recorded"
+            if inspect_original is not None:
+                status, can_restore = inspect_original(selected.resource)
+        details = _details(selected, viewing_sizes.get(selected.resource.sha256), status, can_restore)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -249,8 +269,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         return
 
-    def respond(self, body, content_type):
-        self.send_response(200)
+    def respond(self, body, content_type, status=200):
+        self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -260,6 +280,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                          "media-src 'self'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
+
+    def restore_error(self, status: int, title: str, guidance: str, identifier: str | None = None):
+        link = "/?" + urlencode({"selected": identifier}) if identifier else "/"
+        label = "Return to selected video" if identifier else "Return to archive"
+        page = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(title)} | Photos Archive</title><link rel="stylesheet" href="/styles.css"></head>
+<body><main class="shell library">
+<h1>{escape(title)}</h1><p>{escape(guidance)}</p>
+<p><a href="{escape(link)}">{label}</a></p>
+</main></body></html>"""
+        self.respond(page.encode("utf-8"), "text/html; charset=utf-8", status)
 
     def do_GET(self):
         if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -290,7 +323,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 sort=params.get("sort", ["name"])[0],
                 descending=params.get("direction", ["asc"])[0] == "desc",
                 selected_id=params.get("selected", [""])[0],
-                local_status=self.local_original_status if self.archive_dir is not None and not self.demo else None,
+                inspect_original=partial(_local_original_status, self.archive_dir)
+                if self.archive_dir is not None and not self.demo else None,
             )
             self.respond(page.encode("utf-8"),
                          "text/html; charset=utf-8")
@@ -308,18 +342,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         self.send_video(self.viewing_dir / f"{match[1]}.mov")
 
-    def local_original_status(self, video: Video) -> str:
-        try:
-            with ObjectStore.in_staging_directory(self.archive_dir) as store:
-                with store.open_resource(video.resource) as stream:
-                    if os.fstat(stream.fileno()).st_size != video.resource.size:
-                        return "Size mismatch"
-        except FileNotFoundError:
-            return "Missing"
-        except (OSError, SafetyError):
-            return "Unavailable"
-        return "Ready to verify"
-
     def do_POST(self):
         host = f"127.0.0.1:{self.server.server_port}"
         if self.headers.get("Host") != host or self.headers.get("Origin") != f"http://{host}":
@@ -330,7 +352,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         if not self.restore_lock.acquire(blocking=False):
-            self.send_error(503, "A local restore is already running")
+            self.restore_error(503, "A local restore is already running",
+                               "Wait for the other download to finish, then try again.", match[1])
             return
         try:
             self.restore_attachment(match[1])
@@ -344,20 +367,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     videos = inventory(store.iter_manifests())
                     video = next((item for item in videos if item.identifier == identifier), None)
                     if video is None:
-                        self.send_error(404)
+                        self.restore_error(404, "Archive record unavailable",
+                                           "Check that the archive drive is connected and reopen the video.")
                         return
                     directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="photos-archive-restore-"))
                     destination = Path(directory) / "original"
                     store.restore(video.resource, destination)
                 stream = destination.open("rb")
             except FileNotFoundError:
-                self.send_error(404, "Local original unavailable")
+                self.restore_error(404, "Local original unavailable",
+                                   "Reconnect the archive drive or recover from another backup.", identifier)
                 return
             except SafetyError:
-                self.send_error(409, "The local original did not pass verification")
+                self.restore_error(409, "The local original did not pass verification",
+                                   "If you have another backup, recover the original from that copy.", identifier)
                 return
             except OSError:
-                self.send_error(503, "Unable to prepare the local original")
+                self.restore_error(503, "Unable to prepare the local original",
+                                   "Check that the archive drive is connected and the Mac has enough free space.",
+                                   identifier)
                 return
             with stream:
                 self.send_response(200)

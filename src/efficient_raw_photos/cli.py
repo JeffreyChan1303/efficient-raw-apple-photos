@@ -215,6 +215,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                       "resource_index": 0, "resources_verified": len(manifest.resources),
                       "original_bytes": original.size,
                       "archive_target": "staging" if args.staging_dir is not None else "external_volume"}
+            if args.staging_dir is not None:
+                result["independent_backups"] = 0
             if args.archive_only:
                 result["viewing_status"] = "skipped"
             else:
@@ -225,12 +227,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                                apple_log_lut=args.apple_log_lut)
                 except (SafetyError, OSError, subprocess.SubprocessError) as exc:
                     result["event"] = "original_archived_viewing_copy_failed"
+                    result["viewing_status"] = "failed"
                     result["error_type"] = type(exc).__name__
                     if isinstance(exc, SafetyError):
                         result["viewing_error"] = str(exc)
                     print(json.dumps(result, sort_keys=True))
                     return 1
-                result.update(viewing_file=viewing_name, viewing_bytes=copy.viewing_bytes,
+                result.update(viewing_status="created", viewing_file=viewing_name,
+                              viewing_bytes=copy.viewing_bytes,
                               capture_date_verified=copy.capture_date_verified,
                               location_verified=copy.location_verified)
         elif args.command == "viewing-copy":

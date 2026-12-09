@@ -90,6 +90,9 @@ class MvpCliTests(unittest.TestCase):
                 status, failed = self.run_command(*options)
             self.assertEqual(status, 1)
             self.assertEqual(failed["event"], "original_archived_viewing_copy_failed")
+            self.assertEqual(failed["viewing_status"], "failed")
+            self.assertEqual(failed["independent_backups"], 0)
+            self.assertNotIn("viewing_file", failed)
             self.assertEqual(failed["resources_verified"], 2)
             self.assertEqual(list(viewing.iterdir()), [])
 
@@ -107,6 +110,8 @@ class MvpCliTests(unittest.TestCase):
                 status, result = self.run_command(*options)
             self.assertEqual(status, 0)
             self.assertEqual(result["event"], "video_archived")
+            self.assertEqual(result["viewing_status"], "created")
+            self.assertEqual(result["independent_backups"], 0)
             self.assertEqual(result["manifest_id"], failed["manifest_id"])
             self.assertEqual(len(list((stage / "manifests").iterdir())), 1)
             digest = hashlib.sha256(original).hexdigest()
@@ -133,7 +138,7 @@ class MvpCliTests(unittest.TestCase):
             self.assertEqual(result, {
                 "event": "video_archived", "manifest_id": result["manifest_id"],
                 "resource_index": 0, "resources_verified": 1, "original_bytes": len(data),
-                "archive_target": "staging", "viewing_status": "skipped",
+                "archive_target": "staging", "viewing_status": "skipped", "independent_backups": 0,
             })
             manifest = stage / "manifests" / (result["manifest_id"] + ".json")
             restored = root / "restored.mp4"

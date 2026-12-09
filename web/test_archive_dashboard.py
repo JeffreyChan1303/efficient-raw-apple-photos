@@ -48,6 +48,9 @@ class DashboardTests(unittest.TestCase):
         self.assertIn(b"Sample inventory", body)
         self.assertIn(b"Coastline.mov", body)
         self.assertIn(b"demo-v1", body)
+        self.assertIn(b"A cloud restore checks whether the file can be recovered.", body)
+        self.assertIn(b"Manifest recorded", body)
+        self.assertNotIn(b"Download verified original", body)
         self.assertIn(self.media_url.encode(), body)
         self.assertIn(b"<dt>Viewing copy size</dt><dd>8 bytes</dd>", body)
         self.assertIn(b"<dt>Potential space savings</dt>", body)
@@ -113,6 +116,8 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<h2>Recorded.mov</h2>", body)
         self.assertIn(b"Download viewing copy", body)
+        self.assertIn(b"Check the copy on your iPhone", body)
+        self.assertIn(b"Keep the original in Photos throughout the pilot.", body)
 
     def test_original_download_verifies_archive_bytes_and_requires_a_same_origin_post(self):
         archive_dir = self.viewing_dir / "archive"
@@ -126,7 +131,9 @@ class DashboardTests(unittest.TestCase):
         self.start_server(archive_dir=archive_dir)
         original_url = f"/restore/{manifest.identifier}:0"
         origin = {"Origin": f"http://127.0.0.1:{self.server.server_port}"}
-        self.assertIn(b"Download verified original", self.get("/")[2])
+        inspector = self.get("/")[2]
+        self.assertIn(b"Local file found, checksum checked at download", inspector)
+        self.assertIn(b"Download verified original", inspector)
         self.assertEqual(self.get(original_url)[0], 404)
         self.assertEqual(self.request("POST", original_url)[0], 403)
         self.assertEqual(self.request("POST", original_url, {"Origin": "https://other.test"})[0], 403)
@@ -136,14 +143,21 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("filename*=UTF-8''Recording.mp4", headers["Content-Disposition"])
         archived_object = archive_dir / "objects" / resource.sha256
         archived_object.write_bytes(b"x" * len(data))
-        status, headers, _ = self.request("POST", original_url, origin)
+        status, headers, body = self.request("POST", original_url, origin)
         self.assertEqual(status, 409)
         self.assertNotIn("Content-Disposition", headers)
-        archived_object.write_bytes(b"short")
-        page = self.get("/")[2]
-        self.assertIn(b"Size mismatch", page)
-        self.assertNotIn(b"Download verified original", page)
+        self.assertIn(b"If you have another backup, recover the original from that copy.", body)
+        self.assertIn(f'href="/?selected={manifest.identifier}%3A0"'.encode(), body)
+
+        archived_object.write_bytes(b"truncated")
+        inspector = self.get("/")[2]
+        self.assertIn(b"Local file size differs from the manifest", inspector)
+        self.assertNotIn(b"Download verified original", inspector)
+
         archived_object.unlink()
-        page = self.get("/")[2]
-        self.assertIn(b"<dd>Missing</dd>", page)
-        self.assertNotIn(b"Download verified original", page)
+        inspector = self.get("/")[2]
+        self.assertIn(b"Manifest found, local file missing", inspector)
+        self.assertNotIn(b"Download verified original", inspector)
+        status, _, body = self.request("POST", original_url, origin)
+        self.assertEqual(status, 404)
+        self.assertIn(b"Reconnect the archive drive or recover from another backup.", body)
