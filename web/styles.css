@@ -263,6 +263,33 @@ h1 {
 .archive-inspector dd { margin: .18rem 0; }
 .archive-inspector ul { padding-left: 1rem; }
 .archive-inspector video { width: 100%; border-radius: .4rem; }
+.pipeline-demo { padding-block: clamp(2rem, 6vw, 4rem); }
+.pipeline-demo h1 { font-size: clamp(2.2rem, 5vw, 3.9rem); }
+.pipeline-demo > .lead { max-width: 54ch; }
+.pipeline-map { margin: 2rem 0 0; padding: clamp(1rem, 3.5vw, 2.5rem); border-radius: 1rem; background: var(--dark); color: #f5f8f3; }
+.pipeline-map figcaption { font-size: .88rem; font-weight: 700; color: var(--green); margin-bottom: 1.4rem; }
+.pipeline-node { background: #223b2e; border: 1px solid #52715c; border-radius: .65rem; padding: .9rem 1.05rem; }
+.pipeline-source, .pipeline-check { width: min(100%, 29rem); margin-inline: auto; text-align: center; }
+.pipeline-node h2 { margin: 0; font-size: 1.03rem; }
+.pipeline-node p { color: #d8e6da; margin: .45rem 0 0; line-height: 1.48; font-size: .91rem; }
+.pipeline-line { display: block; width: 1px; height: 1.05rem; margin-inline: auto; background: #94ae95; }
+.pipeline-branch { display: flex; height: 1.5rem; width: 50%; margin-inline: auto; position: relative; }
+.pipeline-branch::before { content: ""; position: absolute; left: 50%; top: 0; height: 50%; border-left: 1px solid #94ae95; }
+.pipeline-branch span { width: 50%; margin-top: .75rem; border-top: 1px solid #94ae95; }
+.pipeline-branch span:first-child { border-left: 1px solid #94ae95; }
+.pipeline-branch span:last-child { border-right: 1px solid #94ae95; }
+.pipeline-destinations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.pipeline-archive { border-color: #799764; }
+.pipeline-photo { border-color: #86a999; }
+.pipeline-outcome { display: inline-block; color: var(--green); font-size: .84rem; font-weight: 700; margin-top: .9rem; }
+.pipeline-footnote { color: var(--subtle); line-height: 1.55; }
+@media (max-width: 34rem) {
+  .pipeline-destinations { grid-template-columns: minmax(0, 1fr); padding-left: .7rem; border-left: 1px solid #94ae95; }
+  .pipeline-branch { width: 100%; height: .75rem; }
+  .pipeline-branch::before { left: 0; width: 50%; height: 100%; border-bottom: 1px solid #94ae95; border-left: 0; }
+  .pipeline-branch span:first-child { position: absolute; right: 50%; top: 0; height: .75rem; margin: 0; border-top: 0; border-left: 0; border-right: 1px solid #94ae95; }
+  .pipeline-branch span:last-child { display: none; }
+}
 .inspector-empty { background: #f4f7f0; padding: .85rem; border-radius: .4rem; }
 @media (max-width: 60rem) {
   .library-toolbar { flex-wrap: wrap; }

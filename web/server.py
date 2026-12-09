@@ -87,6 +87,9 @@ class WaitlistHandler(BaseHTTPRequestHandler):
             status = parse_qs(request.query).get("signup", [""])[0]
             body = html.replace("<!-- signup-status -->", SIGNUP_STATUS.get(status, ""))
             self.respond(HTTPStatus.OK, body.encode("utf-8"), "text/html; charset=utf-8")
+        elif request.path == "/demo":
+            self.respond(HTTPStatus.OK, (ROOT / "demo.html").read_bytes(),
+                         "text/html; charset=utf-8")
         elif request.path == "/styles.css":
             self.respond(HTTPStatus.OK, (ROOT / "styles.css").read_bytes(), "text/css; charset=utf-8")
         else:

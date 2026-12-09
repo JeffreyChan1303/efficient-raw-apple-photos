@@ -66,3 +66,11 @@ class WaitlistTests(unittest.TestCase):
                      "/archive_dashboard.py", "/viewing/" + "a" * 64 + ".mov"):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path)[0], 404)
+
+    def test_public_demo_shows_only_the_example_workflow(self):
+        status, _, body = self.request("GET", "/demo")
+        self.assertEqual(status, 200)
+        self.assertIn("Full-quality archive", body)
+        self.assertIn("Smaller viewing copy", body)
+        self.assertIn("No personal media", body)
+        self.assertNotIn("/viewing/", body)

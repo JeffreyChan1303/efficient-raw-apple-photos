@@ -69,6 +69,13 @@ were verified in the files. Inspect the imported copy's Info panel on the
 iPhone to verify how Photos read those tags and observe Featured Photos or
 Memories with the originals still present.
 
+For first-generation Apple Log ProRes, pass
+`--apple-log-lut /path/to/AppleLogToRec709.cube` and supply the matching
+Apple Log to Rec. 709 LUT. This path requires `ffmpeg`, `ffprobe`, and the
+macOS Swift toolchain. It checks the source's Apple Log marker and publishes
+a copy only if Rec. 709 color tags and the supported metadata pass read-back.
+Review the rendered colors on the phone during the pilot.
+
 To make a copy appear in the dashboard, replace `--destination …` with
 `--viewing-dir /path/to/viewing-copies --manifest /path/to/HASH.json --resource-index 0`.
 The CLI verifies the source against that manifest before naming the copy by

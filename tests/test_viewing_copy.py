@@ -82,6 +82,37 @@ class ViewingCopyTests(unittest.TestCase):
             )
         self.assertFalse(self.destination.exists())
 
+    def test_apple_log_requires_explicit_lut_and_publishes_verified_sdr(self):
+        self.original_metadata["streams"][0].update({
+            "color_space": "bt2020nc", "color_primaries": "bt2020",
+            "color_transfer": "unknown", "color_range": "tv",
+        })
+        lut = self.root / "apple-log.cube"
+        lut.write_text("LUT_3D_SIZE 2\n")
+        with self.assertRaisesRegex(SafetyError, "only tagged Rec. 709"):
+            viewing_copy.create_viewing_copy(self.source, self.destination)
+
+        def encode(source, output, table, encoder):
+            self.assertEqual((source, table, encoder), (self.source, lut, "/tools/ffprobe"))
+            output.write_bytes(b"synthetic converted HEVC")
+
+        with patch.object(viewing_copy, "_encode_apple_log", side_effect=encode) as encoder:
+            result = viewing_copy.create_viewing_copy(self.source, self.destination, apple_log_lut=lut)
+        encoder.assert_called_once()
+        self.assertTrue(result.capture_date_verified)
+        self.assertTrue(result.location_verified)
+
+    def test_apple_log_encoder_requires_matching_native_marker(self):
+        with patch.object(viewing_copy.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 0, stdout=b"com.apple.widegamut.apple-log2\n",
+        )) as run:
+            with self.assertRaisesRegex(SafetyError, "not confirmed"):
+                viewing_copy._encode_apple_log(
+                    self.source, self.destination, self.root / "apple-log.cube", "ffmpeg",
+                )
+        run.assert_called_once()
+        self.assertFalse(self.destination.exists())
+
     def test_existing_destination_and_concurrent_publication_are_not_overwritten(self):
         self.destination.write_bytes(b"existing")
         with self.assertRaises(FileExistsError):
@@ -112,7 +143,7 @@ class ViewingCopyTests(unittest.TestCase):
 
     def test_removes_partial_conversion_on_failure_or_source_change(self):
         self.encoder_error = True
-        with self.assertRaisesRegex(SafetyError, "encoder failed"):
+        with self.assertRaisesRegex(SafetyError, "conversion tools failed"):
             viewing_copy.create_viewing_copy(self.source, self.destination)
         self.assertEqual(list(self.root.iterdir()), [self.source])
         self.encoder_error = False

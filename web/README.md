@@ -10,6 +10,8 @@ Open [the product landing page](http://127.0.0.1:8765). The preview server liste
 only on loopback. It stores beta subscribers' emails and UTC timestamps in
 `web/state/waitlist.sqlite`. Duplicate addresses share one entry. Use
 `--database` to choose another private location or `--port` to choose a different port.
+The public-facing [pipeline demo](http://127.0.0.1:8765/demo) describes the
+workflow with an example and serves no media.
 
 Use a sample address such as `beta@example.com` for a local trial. For the
 HTTP integration tests, run:

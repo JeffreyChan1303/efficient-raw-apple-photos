@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the archive works | Photos Archive</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="wordmark" href="/" aria-label="Photos Archive home">
+        <span class="brand-mark" aria-hidden="true"></span> Photos Archive
+      </a>
+      <a class="nav-link" href="/#beta">Get beta updates <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="shell pipeline-demo">
+    <h1>Follow a video through the archive</h1>
+    <p class="lead">See what stays full quality, what goes into Apple Photos, and what comes back when you restore.</p>
+    <figure class="pipeline-map" aria-labelledby="pipeline-caption">
+      <figcaption id="pipeline-caption">Example workflow · No personal media</figcaption>
+      <div class="pipeline-node pipeline-source">
+        <h2>iPhone original</h2>
+        <p>Export the full-quality video to your Mac.</p>
+      </div>
+      <span class="pipeline-line" aria-hidden="true"></span>
+      <div class="pipeline-node pipeline-check">
+        <h2>Verify and catalog on Mac</h2>
+        <p>Record the checksum and file details so the same original can be identified during recovery.</p>
+      </div>
+      <div class="pipeline-branch" aria-hidden="true"><span></span><span></span></div>
+      <div class="pipeline-destinations">
+        <section class="pipeline-node pipeline-archive">
+          <h2>Full-quality archive</h2>
+          <p>The original stays byte for byte. Store copies on an external drive and in S3 when configured.</p>
+          <span class="pipeline-outcome">Restore → Verify the recovered file</span>
+        </section>
+        <section class="pipeline-node pipeline-photo">
+          <h2>Smaller viewing copy</h2>
+          <p>Encode a supported video, check its capture details, then review and import the copy into Photos.</p>
+          <span class="pipeline-outcome">Apple Photos → Browse on iPhone</span>
+        </section>
+      </div>
+    </figure>
+    <p class="pipeline-footnote">During the beta, keep the original Photos item while you test playback, sync, and recovery.</p>
+  </main>
+</body>
+</html>

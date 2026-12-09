@@ -121,6 +121,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--list-inputs", action="store_true",
                         help="Include private filenames in ingest-plan output")
     parser.add_argument("--source-video", type=Path, help="Original video for viewing-copy")
+    parser.add_argument("--apple-log-lut", type=Path, help="Apple Log to Rec. 709 .cube for viewing-copy")
     parser.add_argument("--viewing-dir", type=Path, help="Write a manifest-linked copy for the dashboard")
     parser.add_argument("--manifest", type=Path, help="Content-addressed archive manifest")
     parser.add_argument("--all", action="store_true", help="Check all archived manifests for scrub-local")
@@ -157,6 +158,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("--source-video requires viewing-copy")
     if args.viewing_dir is not None and args.command != "viewing-copy":
         parser.error("--viewing-dir requires viewing-copy")
+    if args.apple_log_lut is not None and args.command != "viewing-copy":
+        parser.error("--apple-log-lut requires viewing-copy")
     if args.staging_dir is not None and args.command not in (
         "archive-local", "restore-local", "scrub-local", "replicate-cloud",
     ):
@@ -194,8 +197,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         elif args.command == "viewing-copy":
             if args.source_video is None or (args.destination is None) == (args.viewing_dir is None):
                 parser.error("viewing-copy requires --source-video and either --destination or --viewing-dir")
+            options = {"apple_log_lut": args.apple_log_lut} if args.apple_log_lut else {}
             if args.viewing_dir is None:
-                copy = create_viewing_copy(args.source_video, args.destination)
+                copy = create_viewing_copy(args.source_video, args.destination, **options)
             else:
                 if args.manifest is None or args.resource_index is None:
                     parser.error("--viewing-dir requires --manifest and --resource-index")
@@ -206,7 +210,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if Path(item.original_name).suffix.lower() not in (".mov", ".mp4", ".m4v"):
                     raise SafetyError("Selected manifest resource is not a video")
                 destination = args.viewing_dir / f"{item.sha256}.mov"
-                copy = create_viewing_copy(args.source_video, destination, expected_sha256=item.sha256)
+                copy = create_viewing_copy(args.source_video, destination,
+                                           expected_sha256=item.sha256, **options)
             result = {"event": "viewing_copy_created", "original_bytes": copy.original_bytes,
                       "viewing_bytes": copy.viewing_bytes,
                       "capture_date_verified": copy.capture_date_verified,
