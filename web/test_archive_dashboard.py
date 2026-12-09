@@ -54,6 +54,16 @@ class DashboardTests(unittest.TestCase):
         self.file.symlink_to(private)
         self.assertEqual(self.get(self.media_url)[0], 404)
 
+    def test_download_uses_a_readable_filename_and_serves_only_the_viewing_copy(self):
+        url = f"/download/{self.video.identifier}"
+        status, headers, body = self.get(url)
+        self.assertEqual((status, body), (200, b"abcdefgh"))
+        self.assertIn("filename*=UTF-8''Coastline-viewing.mov", headers["Content-Disposition"])
+        self.assertNotIn("Content-Disposition", self.get(self.media_url)[1])
+        self.assertEqual(self.get("/download/" + "a" * 64 + ":0")[0], 404)
+        self.file.unlink()
+        self.assertEqual(self.get(url)[0], 404)
+
     def test_dashboard_refuses_non_loopback_host_header(self):
         self.assertEqual(self.get("/", {"Host": "example.test"})[0], 403)
 

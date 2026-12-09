@@ -43,5 +43,7 @@ availability or request a restore.
 For playback, pass `--viewing-dir /path/to/viewing-copies`. The server plays
 local copies stored under `<original SHA-256>.mov`. The `viewing-copy` CLI
 can name and check these copies against a selected manifest and resource index.
-The dashboard
-does not expose credentials, archives, or viewing files to the landing page.
+The selected video's **Download viewing copy** button saves a named local file
+for AirDrop or manual import. Verify playback and capture details on the iPhone.
+The dashboard does not expose credentials, archives, or viewing files to the
+landing page.

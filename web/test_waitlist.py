@@ -63,7 +63,8 @@ class WaitlistTests(unittest.TestCase):
         self.signup("beta@example.com")
         self.assertEqual(self.request("GET", "/styles.css")[0], 200)
         for path in ("/state/waitlist.sqlite", "/server.py", "/README.md", "/../server.py",
-                     "/archive_dashboard.py", "/viewing/" + "a" * 64 + ".mov"):
+                     "/archive_dashboard.py", "/viewing/" + "a" * 64 + ".mov",
+                     "/download/" + "a" * 64 + ":0"):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path)[0], 404)
 

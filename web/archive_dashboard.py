@@ -12,7 +12,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Iterable
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from efficient_raw_photos.model import Manifest, Resource
 from efficient_raw_photos.recovery import RecoveryRecord, discover_recovery_records
@@ -102,7 +102,10 @@ def _details(video: Video, has_preview: bool) -> str:
     name = escape(resource.original_name)
     preview = (
         f'<video controls preload="none" aria-label="Viewing copy of {name}" '
-        f'src="/viewing/{resource.sha256}.mov"></video>' if has_preview
+        f'src="/viewing/{resource.sha256}.mov"></video>'
+        f'<div class="viewing-handoff"><a href="/download/{video.identifier}">Download viewing copy</a>'
+        '<p>AirDrop the downloaded file to your iPhone, then confirm it opens in Photos.</p></div>'
+        if has_preview
         else '<p class="inspector-empty">No local viewing copy</p>'
     )
     receipts = "".join(
@@ -248,13 +251,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.respond(page.encode("utf-8"),
                          "text/html; charset=utf-8")
             return
+        download = re.fullmatch(r"/download/([a-f0-9]{64}:[0-9]+)", request.path)
+        if download and self.viewing_dir is not None:
+            video = next((item for item in self.videos if item.identifier == download[1]), None)
+            if video is not None:
+                name = Path(video.resource.original_name).stem + "-viewing.mov"
+                self.send_video(self.viewing_dir / f"{video.resource.sha256}.mov", filename=name)
+                return
         match = re.fullmatch(r"/viewing/([a-f0-9]{64})\.mov", request.path)
         if not match or self.viewing_dir is None or match[1] not in ids:
             self.send_error(404)
             return
         self.send_video(self.viewing_dir / f"{match[1]}.mov")
 
-    def send_video(self, path):
+    def send_video(self, path: Path, *, filename: str | None = None):
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
@@ -287,6 +297,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Accept-Ranges", "bytes")
+            if filename is not None:
+                self.send_header(
+                    "Content-Disposition",
+                    f"attachment; filename=\"viewing-copy.mov\"; filename*=UTF-8''{quote(filename, safe='')}",
+                )
             if header:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             remaining = end - start + 1
