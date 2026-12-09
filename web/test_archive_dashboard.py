@@ -90,6 +90,14 @@ class DashboardTests(unittest.TestCase):
         self.assertIn(b"<h2>Coastline.mov</h2>", body)
         self.assertNotIn(b"Weekend hike.mov", body)
 
+    def test_without_viewing_copy_collection_excludes_downloadable_copies(self):
+        body = self.get("/?collection=without-viewing")[2]
+        self.assertIn(b"2 of 3 videos", body)
+        self.assertIn(b"Weekend hike.mov", body)
+        self.assertIn(b"Viewing copies are optional.", body)
+        self.assertNotIn(b"Coastline.mov", body)
+        self.assertNotIn(b"Download viewing copy", body)
+
     def test_local_inventory_picks_up_a_new_archive_without_restarting(self):
         archive_dir = self.viewing_dir / "archive"
         archive_dir.mkdir()

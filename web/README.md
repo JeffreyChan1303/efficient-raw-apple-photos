@@ -63,6 +63,8 @@ The selected video's **Download viewing copy** button saves a named local file
 for AirDrop or manual import. Verify playback and capture details on the iPhone.
 The inspector compares the archived original and viewing copy sizes. Potential
 space savings show the difference between the files before any changes in Photos.
+Choose **Without viewing copy** to find videos in the local inventory with no
+viewing file in the configured viewing directory.
 If the video has a local archive record, **Download verified original** restores
 the full-quality file after checking the archived bytes against the manifest.
 It prepares one download at a time, using temporary disk space on the Mac equal

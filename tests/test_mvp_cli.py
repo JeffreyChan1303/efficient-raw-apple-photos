@@ -3,7 +3,7 @@ import hashlib
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -113,6 +113,47 @@ class MvpCliTests(unittest.TestCase):
             self.assertEqual(result["viewing_file"], f"{digest}.mov")
             encode.assert_called_once_with(video, viewing / f"{digest}.mov",
                                            expected_sha256=digest, apple_log_lut=None)
+
+    def test_archive_only_skips_conversion_and_restores_the_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, stage = root / "export", root / "stage"
+            source.mkdir()
+            stage.mkdir()
+            video = source / "efficient.mp4"
+            data = b"generated original video"
+            video.write_bytes(data)
+            options = ("archive-video", "--source-video", str(video), "--staging-dir", str(stage),
+                       "--archive-only")
+            with patch("efficient_raw_photos.cli.create_viewing_copy") as encode:
+                status, result = self.run_command(*options)
+                self.assertEqual(self.run_command(*options), (status, result))
+                encode.assert_not_called()
+            self.assertEqual(status, 0)
+            self.assertEqual(result, {
+                "event": "video_archived", "manifest_id": result["manifest_id"],
+                "resource_index": 0, "resources_verified": 1, "original_bytes": len(data),
+                "archive_target": "staging", "viewing_status": "skipped",
+            })
+            manifest = stage / "manifests" / (result["manifest_id"] + ".json")
+            restored = root / "restored.mp4"
+            status, _ = self.run_command(
+                "restore-local", "--staging-dir", str(stage), "--manifest", str(manifest),
+                "--resource-index", str(result["resource_index"]), "--destination", str(restored),
+            )
+            self.assertEqual(status, 0)
+            self.assertEqual(restored.read_bytes(), data)
+            self.assertEqual(video.read_bytes(), data)
+
+    def test_archive_only_rejects_conversion_options_and_other_commands(self):
+        for options in (("archive-video", "--archive-only", "--viewing-dir", "copies"),
+                        ("archive-video", "--archive-only", "--apple-log-lut", "log.cube"),
+                        ("viewing-copy", "--archive-only")):
+            with self.subTest(options=options), redirect_stderr(io.StringIO()) as error:
+                with self.assertRaises(SystemExit) as failure:
+                    main(options)
+                self.assertEqual(failure.exception.code, 2)
+                self.assertIn("--archive-only", error.getvalue())
 
     def test_staging_can_replicate_and_restore_through_the_cloud_cli(self):
         with tempfile.TemporaryDirectory() as directory:

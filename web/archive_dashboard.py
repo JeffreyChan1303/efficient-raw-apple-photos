@@ -83,6 +83,7 @@ COLLECTIONS = (
     ("local", "Local archive"),
     ("s3", "S3 receipts"),
     ("viewing", "Viewing copies"),
+    ("without-viewing", "Without viewing copy"),
 )
 SORT_KEYS = {
     "name": lambda item: item.resource.original_name.casefold(),
@@ -120,7 +121,7 @@ def _details(video: Video, viewing_size: int | None, local_status: str | None) -
         f'<div class="viewing-handoff"><a href="/download/{video.identifier}">Download viewing copy</a>'
         '<p>AirDrop the copy to your iPhone. Check playback, audio, orientation, capture date, and location in Photos. Keep the original during the pilot.</p></div>'
         if viewing_size is not None
-        else '<p class="inspector-empty">No local viewing copy</p>'
+        else '<p class="inspector-empty">No local viewing copy. Viewing copies are optional.</p>'
     )
     viewing_details = ""
     if viewing_size is not None:
@@ -162,6 +163,7 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
         "local": lambda item: item.local_manifest,
         "s3": lambda item: bool(item.uploads),
         "viewing": lambda item: item.resource.sha256 in viewing_sizes,
+        "without-viewing": lambda item: item.local_manifest and item.resource.sha256 not in viewing_sizes,
     }
     collection = collection if collection in filters else "all"
     sort = sort if sort in SORT_KEYS else "name"

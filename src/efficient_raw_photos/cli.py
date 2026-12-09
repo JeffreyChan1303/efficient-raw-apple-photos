@@ -122,7 +122,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="Include private filenames in ingest-plan output")
     parser.add_argument("--source-video", type=Path, help="Original video for archive-video or viewing-copy")
     parser.add_argument("--apple-log-lut", type=Path, help="Apple Log to Rec. 709 .cube for conversion")
-    parser.add_argument("--viewing-dir", type=Path, help="Write a manifest-linked copy for the dashboard")
+    video_output = parser.add_mutually_exclusive_group()
+    video_output.add_argument("--viewing-dir", type=Path, help="Write a manifest-linked copy for the dashboard")
+    video_output.add_argument("--archive-only", action="store_true",
+                              help="With archive-video, archive and verify the original without transcoding")
     parser.add_argument("--manifest", type=Path, help="Content-addressed archive manifest")
     parser.add_argument("--all", action="store_true", help="Check all archived manifests for scrub-local")
     parser.add_argument("--resource-index", type=int, help="Zero-based resource in the manifest")
@@ -154,6 +157,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("--source-folder requires ingest-plan or archive-local")
     if args.list_inputs and args.command != "ingest-plan":
         parser.error("--list-inputs requires ingest-plan")
+    if args.archive_only and args.command != "archive-video":
+        parser.error("--archive-only requires archive-video")
+    if args.archive_only and args.apple_log_lut is not None:
+        parser.error("--apple-log-lut requires conversion and cannot be used with --archive-only")
     if args.command not in ("archive-video", "viewing-copy") and any(
         option is not None for option in (args.source_video, args.viewing_dir, args.apple_log_lut)
     ):
@@ -193,36 +200,39 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.staging_dir is not None:
                 result["independent_backups"] = 0
         elif args.command == "archive-video":
-            if args.source_video is None or args.viewing_dir is None:
-                parser.error("archive-video requires --source-video and --viewing-dir")
+            if args.source_video is None or (not args.archive_only and args.viewing_dir is None):
+                parser.error("archive-video requires --source-video and either --viewing-dir or --archive-only")
             if args.staging_dir is None and not (config.mount_path and config.volume_uuid):
                 parser.error("archive-video requires an external volume or --staging-dir")
             if any(option is not None for option in (args.manifest, args.resource_index, args.destination)):
-                parser.error("archive-video uses the new manifest and writes to --viewing-dir")
-            if not args.viewing_dir.is_dir() or args.viewing_dir.is_symlink():
+                parser.error("archive-video generates its own manifest and output paths")
+            if args.viewing_dir is not None and (not args.viewing_dir.is_dir() or args.viewing_dir.is_symlink()):
                 raise SafetyError("Choose an existing directory for viewing copies")
             with _open_local_store(config, args.staging_dir) as store:
                 manifest = archive_video(args.source_video, store)
             original = manifest.resources[0]
-            viewing_name = f"{original.sha256}.mov"
             result = {"event": "video_archived", "manifest_id": manifest.identifier,
                       "resource_index": 0, "resources_verified": len(manifest.resources),
                       "original_bytes": original.size,
                       "archive_target": "staging" if args.staging_dir is not None else "external_volume"}
-            try:
-                copy = create_viewing_copy(args.source_video, args.viewing_dir / viewing_name,
-                                           expected_sha256=original.sha256,
-                                           apple_log_lut=args.apple_log_lut)
-            except (SafetyError, OSError, subprocess.SubprocessError) as exc:
-                result["event"] = "original_archived_viewing_copy_failed"
-                result["error_type"] = type(exc).__name__
-                if isinstance(exc, SafetyError):
-                    result["viewing_error"] = str(exc)
-                print(json.dumps(result, sort_keys=True))
-                return 1
-            result.update(viewing_file=viewing_name, viewing_bytes=copy.viewing_bytes,
-                          capture_date_verified=copy.capture_date_verified,
-                          location_verified=copy.location_verified)
+            if args.archive_only:
+                result["viewing_status"] = "skipped"
+            else:
+                viewing_name = f"{original.sha256}.mov"
+                try:
+                    copy = create_viewing_copy(args.source_video, args.viewing_dir / viewing_name,
+                                               expected_sha256=original.sha256,
+                                               apple_log_lut=args.apple_log_lut)
+                except (SafetyError, OSError, subprocess.SubprocessError) as exc:
+                    result["event"] = "original_archived_viewing_copy_failed"
+                    result["error_type"] = type(exc).__name__
+                    if isinstance(exc, SafetyError):
+                        result["viewing_error"] = str(exc)
+                    print(json.dumps(result, sort_keys=True))
+                    return 1
+                result.update(viewing_file=viewing_name, viewing_bytes=copy.viewing_bytes,
+                              capture_date_verified=copy.capture_date_verified,
+                              location_verified=copy.location_verified)
         elif args.command == "viewing-copy":
             if args.source_video is None or (args.destination is None) == (args.viewing_dir is None):
                 parser.error("viewing-copy requires --source-video and either --destination or --viewing-dir")

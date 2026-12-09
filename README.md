@@ -69,6 +69,11 @@ index for recovery. If conversion fails, the result still identifies the
 verified archive. Fix the reported issue and retry with the same arguments.
 Once a viewing copy exists, the encoder refuses to overwrite it.
 
+If you already have a compact clip or only need a verified archive, replace
+`--viewing-dir /path/to/viewing-copies` with `--archive-only`. This skips
+conversion and keeps the same manifest-based recovery workflow. The JSON
+report includes `"viewing_status": "skipped"`.
+
 Open the [private dashboard](web/README.md#personal-archive) with your archive
 and viewing directories. Reload the page after archiving. Select the video,
 download the viewing copy, and AirDrop it to your iPhone. Save it in Photos and verify playback,
