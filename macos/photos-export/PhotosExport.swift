@@ -1,5 +1,4 @@
 import CryptoKit
-import Darwin
 import Foundation
 import Photos
 
@@ -157,10 +156,7 @@ struct PhotosExport {
         ]
         let data = try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys])
         try data.write(to: workspace.appendingPathComponent("manifest.json"), options: .withoutOverwriting)
-        let result = workspace.path.withCString { source in
-            output.path.withCString { destination in renamex_np(source, destination, UInt32(RENAME_EXCL)) }
-        }
-        if result != 0 { throw ExportError.destinationUnavailable }
+        try ExportPublication.publish(workspace: workspace, output: output)
     }
 
     static func checksum(_ url: URL) throws -> (String, Int) {

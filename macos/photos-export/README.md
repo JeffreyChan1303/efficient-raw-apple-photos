@@ -44,6 +44,11 @@ this first pilot. It saves the original bytes, resource name and type, and
 Photos creation date when available. Pass `--allow-icloud` to the exporter only
 if you want Photos to fetch an original that is not already local.
 
+The exporter flushes both staging files before publishing the export folder. If
+it reports a disk sync failure after creating the folder, treat the export as
+unconfirmed. The archive importer can independently verify the bytes before
+creating a verified archive.
+
 Verification checks the exported bytes against the manifest and reads back the
 archived file. Keep the Photos item in place during the pilot. Import, deletion,
 compression, and scheduled processing are separate workflows.
@@ -60,5 +65,7 @@ returns the same manifest. Record the macOS version and results. Omit asset
 identifiers and filenames from shared notes.
 
 The macOS CI job builds the exporter, verifies the app signature, and runs its
-help command. Photos permissions and live export are checked in the disposable
+help command. It also runs a filesystem smoke test for successful publication,
+no-overwrite behavior, and write failures. Photos permissions and live export
+are checked in the disposable
 test library.

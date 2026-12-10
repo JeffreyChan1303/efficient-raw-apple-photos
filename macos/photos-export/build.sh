@@ -16,7 +16,8 @@ cp "$source_dir/Info.plist" "$stage/Contents/Info.plist"
 xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx13.0" \
   -module-cache-path "$stage/module-cache" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$source_dir/Info.plist" \
-  -o "$stage/Contents/MacOS/PhotosArchiveExport" "$source_dir/PhotosExport.swift"
+  -o "$stage/Contents/MacOS/PhotosArchiveExport" \
+  "$source_dir/PhotosExport.swift" "$source_dir/ExportPublication.swift"
 mkdir "$bundle"
 cp -R "$stage/Contents" "$bundle/Contents"
 codesign --sign - --force "$bundle"
