@@ -15,6 +15,7 @@
       </a>
       <nav class="site-nav" aria-label="Main navigation">
         <a class="nav-link" href="/demo/">Pipeline demo</a>
+        <a class="nav-link" href="#pricing">Storage pricing</a>
         <a class="nav-link" href="#beta">Video pilot</a>
       </nav>
     </div>
@@ -54,6 +55,42 @@
         </div>
       </dl>
       <a class="nav-link" href="/demo/">See the full pipeline</a>
+    </section>
+    <section class="shell section-space" id="pricing" aria-labelledby="pricing-title">
+      <div class="section-heading">
+        <h2 id="pricing-title">Off-site storage pricing</h2>
+        <p>Proposed beta pricing for an optional cloud copy of your originals. Paid storage is not open yet.</p>
+      </div>
+      <div class="pricing-grid">
+        <div class="pricing-plan">
+          <h3>Photos Archive</h3>
+          <p class="pricing-rate"><strong>$0.003</strong> per GB per month</p>
+          <p>Includes cloud storage and the archive pipeline. The proposed rate includes about $0.00201 per GB per month above AWS’s base storage rate to cover the pipeline and routine storage operations.</p>
+          <p>Keeping an archive on a drive you own has no cloud storage fee.</p>
+        </div>
+        <div class="pricing-comparison">
+          <table>
+            <caption>Monthly storage examples</caption>
+            <thead><tr><th scope="col">Stored originals</th><th scope="col">AWS base</th><th scope="col">Photos Archive</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">100 GB</th><td>$0.10</td><td>$0.30</td></tr>
+              <tr><th scope="row">500 GB</th><td>$0.50</td><td>$1.50</td></tr>
+              <tr><th scope="row">1,000 GB</th><td>$0.99</td><td>$3.00</td></tr>
+            </tbody>
+          </table>
+          <p>AWS base storage is $0.00099 per GB per month for S3 Glacier Deep Archive in US East (N. Virginia). AWS also bills for per-object metadata. Examples use AWS billing units, where 1 GB is 1 GiB, and exclude recovery charges and taxes.</p>
+        </div>
+      </div>
+      <details>
+        <summary>What does recovery cost?</summary>
+        <p>If your external copy is available, recover from it first. Cloud restores have separate AWS charges. Deep Archive Bulk retrieval is $0.0025 per GB and usually completes within 48 hours. Standard retrieval is $0.02 per GB and usually completes within 12 hours. Retrieving 100 GB costs $0.25 in Bulk or $2.00 in Standard for the data retrieval alone.</p>
+        <p>AWS also charges for restore requests and temporary storage, and internet download fees may apply. Deep Archive has a 180-day minimum billing period for each object. Early removal can incur a prorated charge. The proposed beta would show an estimate of applicable charges before a paid restore, with recovery charges passed through at cost.</p>
+      </details>
+      <details>
+        <summary>Why Glacier Deep Archive?</summary>
+        <p>It fits originals you plan to keep for years and rarely need from the cloud. For files you download often or need immediately, always-available storage such as Backblaze B2 may be a better fit. The cloud copy is designed for recovery; everyday browsing stays in Apple Photos.</p>
+      </details>
+      <p class="fine-print pricing-sources">Rates checked December 10, 2026. <a href="https://aws.amazon.com/s3/storage-classes/glacier/">AWS archival storage</a> · <a href="https://aws.amazon.com/s3/pricing/">AWS S3 billing</a> · <a href="https://aws.amazon.com/blogs/storage/analyze-access-patterns-and-use-the-most-cost-effective-amazon-s3-storage-class/">AWS retrieval rates</a> · <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html">AWS restore times</a> · <a href="https://www.backblaze.com/cloud-storage/pricing">Backblaze B2 pricing</a></p>
     </section>
     <section class="shell section-space" aria-labelledby="faq-title">
       <div class="section-heading"><h2 id="faq-title">Before you archive</h2></div>

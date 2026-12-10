@@ -355,6 +355,21 @@ h1 {
 .marketing summary { padding: .9rem 0; font-weight: 690; cursor: pointer; }
 .marketing details p { margin: 0 0 1.15rem; max-width: 68ch; }
 .beta-section .signup { margin-top: 1.2rem; }
+.pricing-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 1rem; margin-bottom: 1rem; }
+.pricing-plan, .pricing-comparison { min-width: 0; padding: clamp(1rem, 3vw, 1.5rem); border-radius: .8rem; }
+.pricing-plan { background: #203f32; color: #f2f8f2; }
+.pricing-plan h3, .pricing-comparison caption { margin: 0; font-size: 1.08rem; font-weight: 720; }
+.pricing-plan p, .pricing-comparison p { line-height: 1.6; }
+.pricing-plan .pricing-rate { margin-block: .45rem 1rem; }
+.pricing-rate strong { font-size: clamp(2.2rem, 6vw, 3.7rem); line-height: 1; letter-spacing: -.055em; }
+.pricing-comparison { background: #fff; border: 1px solid var(--hairline); }
+.pricing-comparison table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pricing-comparison caption { margin-bottom: .55rem; text-align: left; }
+.pricing-comparison th, .pricing-comparison td { padding: .65rem .25rem; border-bottom: 1px solid var(--hairline); text-align: right; }
+.pricing-comparison th:first-child { text-align: left; }
+.pricing-comparison p { margin-bottom: 0; color: var(--subtle); font-size: .92rem; }
+.pricing-sources { margin-top: 1.2rem; }
+@media (max-width: 50rem) { .pricing-grid { grid-template-columns: 1fr; } }
 .demo-calculator {
   display: grid;
   grid-template-columns: 1fr 1fr;
