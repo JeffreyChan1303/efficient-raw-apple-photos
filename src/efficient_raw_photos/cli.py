@@ -15,7 +15,7 @@ from typing import Iterable, Optional, Sequence
 
 from .catalog import Catalog
 from .config import Config
-from .ingest import VIDEO_EXTENSIONS, archive_ingest, archive_video, plan_ingest
+from .ingest import VIDEO_EXTENSIONS, archive_ingest, archive_photos_export, archive_video, plan_ingest
 from .model import Manifest, Resource, SafetyError, removal_recommendations
 from .recovery import RecoveryRecord, replicate, restore_original
 from .restore_journal import RestoreJournal
@@ -112,13 +112,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command", nargs="?",
-        choices=("plan", "demo", "ingest-plan", "archive-local", "archive-video", "viewing-copy",
+        choices=("plan", "demo", "ingest-plan", "archive-local", "archive-photos-export", "archive-video", "viewing-copy",
                  "restore-local", "scrub-local", "replicate-cloud", "restore-cloud"),
         default="plan",
     )
     parser.add_argument("--config", type=Path)
     parser.add_argument("--staging-dir", type=Path, help="Existing temporary archive directory")
-    parser.add_argument("--source-folder", type=Path, help="Flat folder of unmodified exports")
+    parser.add_argument("--source-folder", type=Path, help="Folder of unmodified exports or single Photos export")
     parser.add_argument("--list-inputs", action="store_true",
                         help="Include private filenames in ingest-plan output")
     parser.add_argument("--source-video", type=Path, help="Original video for archive-video or viewing-copy")
@@ -154,8 +154,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("recovery record options require restore-cloud")
     if args.all and args.command != "scrub-local":
         parser.error("--all requires scrub-local")
-    if args.source_folder is not None and args.command not in ("ingest-plan", "archive-local"):
-        parser.error("--source-folder requires ingest-plan or archive-local")
+    if args.source_folder is not None and args.command not in ("ingest-plan", "archive-local", "archive-photos-export"):
+        parser.error("--source-folder requires ingest-plan, archive-local or archive-photos-export")
     if args.list_inputs and args.command != "ingest-plan":
         parser.error("--list-inputs requires ingest-plan")
     if args.archive_only and args.command != "archive-video":
@@ -167,7 +167,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ):
         parser.error("video options require archive-video or viewing-copy")
     if args.staging_dir is not None and args.command not in (
-        "archive-local", "archive-video", "viewing-copy", "restore-local", "scrub-local", "replicate-cloud",
+        "archive-local", "archive-photos-export", "archive-video", "viewing-copy", "restore-local", "scrub-local", "replicate-cloud",
     ):
         parser.error("--staging-dir requires a local archive command or replicate-cloud")
     try:
@@ -198,6 +198,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     for manifest in ingest.manifests
                 ]
                 result["skipped_names"] = list(ingest.skipped_names)
+            if args.staging_dir is not None:
+                result["independent_backups"] = 0
+        elif args.command == "archive-photos-export":
+            if args.source_folder is None:
+                parser.error("archive-photos-export requires --source-folder")
+            if args.staging_dir is None and not (config.mount_path and config.volume_uuid):
+                parser.error("archive-photos-export requires an external volume or --staging-dir")
+            with _open_local_store(config, args.staging_dir) as store:
+                manifest = archive_photos_export(args.source_folder, store)
+            result = {"event": "photos_export_archived", "manifest_id": manifest.identifier,
+                      "resource_index": 0, "original_bytes": manifest.resources[0].size,
+                      "archive_target": "staging" if args.staging_dir is not None else "external_volume"}
             if args.staging_dir is not None:
                 result["independent_backups"] = 0
         elif args.command == "archive-video":

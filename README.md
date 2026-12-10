@@ -51,6 +51,16 @@ same staging option with `scrub-local` and `restore-local`, and point the
 private dashboard at that directory with `--archive-dir`. Staging reports zero
 independent backups.
 
+## Optional Mac Photos connection
+
+The [Mac Photos exporter](macos/photos-export/README.md) can stage one selected
+unedited photo or video using PhotoKit. Then `archive-photos-export` checks its
+bytes against the export manifest and stores a recoverable original. It works
+with a staging directory or the existing external archive configuration.
+Use a separate macOS test account for the first Photos permission test. The
+exporter build and archive round trip have local checks, but live PhotoKit
+authorization and export still need testing with a disposable library.
+
 ## Archive one video and prepare it for iPhone
 
 Export or copy the original video to the Mac first. Create a local directory for

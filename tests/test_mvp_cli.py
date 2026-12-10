@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from efficient_raw_photos.cli import main
-from efficient_raw_photos.model import SafetyError
+from efficient_raw_photos.model import Manifest, Resource, SafetyError
 from efficient_raw_photos.s3 import S3Archive
 from efficient_raw_photos.storage import ObjectStore
 from efficient_raw_photos.viewing_copy import ViewingCopyResult
@@ -70,6 +70,42 @@ class MvpCliTests(unittest.TestCase):
             "event": "viewing_copy_created", "original_bytes": 400, "viewing_bytes": 100,
             "capture_date_verified": True, "location_verified": False,
         })
+
+    def test_photos_export_archives_single_original_and_rejects_corrupt_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            bundle, stage = root / "photos-export", root / "stage"
+            bundle.mkdir()
+            stage.mkdir()
+            data = b"synthetic HEIC export"
+            sha = hashlib.sha256(data).hexdigest()
+            manifest = Manifest("apple-photos:" + "a" * 64,
+                                (Resource(sha, len(data), "Original.HEIC", "original"),),
+                                {"source": "apple-photos", "kind": "photo", "uti": "public.heic"})
+            (bundle / "manifest.json").write_bytes(manifest.encode())
+            original = bundle / "original"
+            original.write_bytes(b"x" * len(data))
+            args = ("archive-photos-export", "--source-folder", str(bundle), "--staging-dir", str(stage))
+            self.assertEqual(self.run_command(*args)[0], 1)
+            self.assertEqual(list(stage.iterdir()), [])
+
+            original.write_bytes(data)
+            status, result = self.run_command(*args)
+            self.assertEqual(status, 0)
+            self.assertEqual(result["event"], "photos_export_archived")
+            self.assertEqual(result["manifest_id"], manifest.identifier)
+            self.assertEqual(result["independent_backups"], 0)
+            self.assertEqual(self.run_command(*args), (status, result))
+            restored = root / "recovered.HEIC"
+            manifest_path = stage / "manifests" / (manifest.identifier + ".json")
+            self.assertEqual(self.run_command("restore-local", "--staging-dir", str(stage),
+                                              "--manifest", str(manifest_path), "--resource-index", "0",
+                                              "--destination", str(restored))[0], 0)
+            self.assertEqual(restored.read_bytes(), data)
+            self.assertEqual(original.read_bytes(), data)
+            original.unlink()
+            original.symlink_to(restored)
+            self.assertEqual(self.run_command(*args)[0], 1)
 
     def test_archive_video_verifies_original_and_sidecar_before_conversion(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import BinaryIO, Dict, Iterator, List, Tuple
 
 from .model import Manifest, Resource, SafetyError, canonical, digest
-from .storage import ObjectStore
+from .storage import MAX_MANIFEST_BYTES, ObjectStore
 
 ORIGINAL_EXTENSIONS = frozenset({".dng", ".mov"})
 SIDECAR_EXTENSION = ".xmp"
@@ -144,6 +144,36 @@ def archive_video(source: Path, store: ObjectStore) -> Manifest:
         snapshots = {name: _source_fingerprint(directory, name) for name in group}
         manifest = _manifest(directory, group, snapshots)
         _store_resources(directory, store, manifest, snapshots)
+        _check_snapshot(directory, folder_state, snapshots)
+        store.put_manifest(manifest)
+        return manifest
+
+
+def archive_photos_export(folder: Path, store: ObjectStore) -> Manifest:
+    """Verify and archive one original staged by the native Photos exporter."""
+    with _open_folder(folder) as directory:
+        if os.path.samestat(os.fstat(directory), os.fstat(store.fd)):
+            raise SafetyError("The Photos export and archive directory must differ")
+        folder_state = _fingerprint(os.fstat(directory))
+        snapshots = {name: _source_fingerprint(directory, name) for name in ("manifest.json", "original")}
+        with _open_source(directory, "manifest.json", snapshots["manifest.json"]) as source:
+            descriptor = source.read(MAX_MANIFEST_BYTES + 1)
+        if len(descriptor) > MAX_MANIFEST_BYTES:
+            raise SafetyError("The Photos export descriptor is too large")
+        manifest = Manifest.decode(descriptor)
+        if (manifest.metadata.get("source") != "apple-photos"
+                or manifest.metadata.get("kind") not in ("photo", "video")
+                or not manifest.asset_id.startswith("apple-photos:")
+                or len(manifest.resources) != 1):
+            raise SafetyError("Choose an export of a single original from the Photos exporter")
+        resource = manifest.resources[0]
+        if resource.role != "original" or resource.size == 0:
+            raise SafetyError("The Photos export is missing a full-quality original")
+        with _open_source(directory, "original", snapshots["original"]) as source:
+            if digest(source) != (resource.sha256, resource.size):
+                raise SafetyError("The Photos export does not match its recorded checksum")
+            source.seek(0)
+            store.put_resource(resource, source)
         _check_snapshot(directory, folder_state, snapshots)
         store.put_manifest(manifest)
         return manifest
