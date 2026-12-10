@@ -27,9 +27,16 @@ PYTHONPATH=src python3 -m efficient_raw_photos.cli archive-photos-export \
 
 Use an external archive configuration in place of the staging option to archive
 to a configured external drive. The command reports a manifest ID and resource
-index for the existing `restore-local` command. Staging is on the Mac and
-reports zero independent backups. The export is a separate temporary copy that
-you can retain until you finish the test.
+index. To recover the archived original by ID, run:
+
+```sh
+PYTHONPATH=src python3 -m efficient_raw_photos.cli restore-local \
+  --staging-dir "$pilot_dir/stage" --manifest-id MANIFEST_ID --resource-index 0 \
+  --destination "$pilot_dir/recovered.jpg"
+```
+
+Use the original’s extension for the recovery filename. Staging is on the Mac
+and reports zero independent backups. Retain the export until you finish the test.
 
 The exporter accepts a single resource of PhotoKit's original-photo or
 original-video type. Paired, edited, and other multi-resource items are outside
@@ -40,3 +47,18 @@ if you want Photos to fetch an original that is not already local.
 Verification checks the exported bytes against the manifest and reads back the
 archived file. Keep the Photos item in place during the pilot. Import, deletion,
 compression, and scheduled processing are separate workflows.
+
+## First live test
+
+Start with known local files in the disposable account with iCloud Photos
+disabled. Keep those files as references before importing them into Photos.
+Run the export, archive, and restore once for each item, using a new export
+folder each time. Use `cmp` to compare the PhotoKit export and the restored
+file to the corresponding pre-import reference. Check that the restored files
+open, that the items remain in Photos, and that retrying the archive import
+returns the same manifest. Record the macOS version and results. Omit asset
+identifiers and filenames from shared notes.
+
+The macOS CI job builds the exporter, verifies the app signature, and runs its
+help command. Photos permissions and live export are checked in the disposable
+test library.

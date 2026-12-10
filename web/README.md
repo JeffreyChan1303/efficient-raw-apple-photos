@@ -47,8 +47,9 @@ PYTHONPATH=src python3 web/archive_dashboard.py --demo
 Open [the private dashboard](http://127.0.0.1:8766). To browse your own inventory,
 replace `--demo` with `--archive-dir /path/to/archive`. A Mac staging directory
 created with the CLI can also be viewed here. Use the sidebar to filter the
-inventory and the column headers to sort it. Select a video to see its record
-IDs and playback when a viewing copy is available. To discover S3 recovery
+inventory and the column headers to sort it. Select **Photos** for supported
+photo originals. Select a video to see its record IDs and playback when a
+viewing copy is available. To discover S3 recovery
 records, add `--s3-bucket BUCKET --s3-owner ACCOUNT_ID --allow-s3-read` with
 read-only AWS credentials and boto3 installed. Use `--aws-profile PROFILE` if
 your archive has a dedicated profile. Reload the dashboard to pick up newly
@@ -65,7 +66,7 @@ The inspector compares the archived original and viewing copy sizes. Potential
 space savings show the difference between the files before any changes in Photos.
 Choose **Without viewing copy** to find videos in the local inventory with no
 viewing file in the configured viewing directory.
-If the video has a local archive record, **Download verified original** restores
+If the item has a local archive record, **Download verified original** restores
 the full-quality file after checking the archived bytes against the manifest.
 It prepares one download at a time, using temporary disk space on the Mac equal
 to the original’s size in addition to space for the browser download. For a

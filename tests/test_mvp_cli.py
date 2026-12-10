@@ -58,6 +58,49 @@ class MvpCliTests(unittest.TestCase):
             self.assertEqual(restored["bytes_verified"], len(original))
             self.assertEqual(destination.read_bytes(), original)
 
+    def test_restore_local_resolves_only_the_requested_manifest_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            archive, other_archive = root / "archive", root / "other"
+            data = b"generated restore fixture"
+            resource = Resource(hashlib.sha256(data).hexdigest(), len(data), "video.mov", "original")
+            manifest = Manifest("fixture:video", (resource,), {})
+            with ObjectStore.synthetic(archive) as store:
+                store.put_resource(resource, io.BytesIO(data))
+                store.put_manifest(manifest)
+            other_archive.mkdir()
+            manifests = archive / "manifests"
+            (manifests / ("0" * 64 + ".json")).write_bytes(b"unrelated corrupt manifest")
+            destination = root / "restored.mov"
+
+            def restore(manifest_id=manifest.identifier, stage=archive):
+                return self.run_command("restore-local", "--staging-dir", str(stage),
+                                        "--manifest-id", manifest_id, "--resource-index", "0",
+                                        "--destination", str(destination))
+
+            self.assertEqual(restore(), (0, {"event": "local_restore_verified",
+                                             "bytes_verified": len(data)}))
+            self.assertEqual(destination.read_bytes(), data)
+            destination.unlink()
+            self.assertEqual(restore(stage=other_archive)[0], 1)
+            self.assertEqual(restore("../" + manifest.identifier)[0], 1)
+
+            manifest_path = manifests / (manifest.identifier + ".json")
+            manifest_path.write_bytes(b"corrupt selected manifest")
+            self.assertEqual(restore()[0], 1)
+            manifest_path.unlink()
+            outside = root / "outside.json"
+            outside.write_bytes(manifest.encode())
+            manifest_path.symlink_to(outside)
+            self.assertEqual(restore()[0], 1)
+            self.assertFalse(destination.exists())
+
+    def test_restore_local_manifest_arguments_are_mutually_exclusive(self):
+        with redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as failure:
+            main(("restore-local", "--manifest", "file.json", "--manifest-id", "0" * 64))
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("not allowed with argument", error.getvalue())
+
     def test_viewing_copy_reports_only_verification_results_and_byte_counts(self):
         with patch("efficient_raw_photos.cli.create_viewing_copy",
                    return_value=ViewingCopyResult(400, 100, True, False)) as create:

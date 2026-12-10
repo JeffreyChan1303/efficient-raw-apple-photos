@@ -3,19 +3,23 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import stat
 import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO, Dict, Iterator, List, Tuple
 
 from .model import Manifest, Resource, SafetyError, canonical, digest
-from .storage import MAX_MANIFEST_BYTES, ObjectStore
+from .storage import ObjectStore
 
 ORIGINAL_EXTENSIONS = frozenset({".dng", ".mov"})
 SIDECAR_EXTENSION = ".xmp"
 VIDEO_EXTENSIONS = frozenset({".mov", ".mp4", ".m4v"})
+# A native descriptor has one resource and a handful of scalar fields. Media has its own file.
+MAX_PHOTOS_DESCRIPTOR_BYTES = 16 * 1024
 Fingerprint = Tuple[int, int, int, int, int]
 
 
@@ -149,6 +153,44 @@ def archive_video(source: Path, store: ObjectStore) -> Manifest:
         return manifest
 
 
+def _decode_photos_descriptor(descriptor: bytes) -> Manifest:
+    try:
+        # The Swift exporter writes UTF-8 JSON.
+        descriptor.decode("utf-8")
+        manifest = Manifest.decode(descriptor)
+        # JSON escapes can decode to lone surrogates even when the input is UTF-8.
+        manifest.encode()
+    except (UnicodeError, RecursionError) as exc:
+        raise SafetyError("Invalid Photos export descriptor") from exc
+
+    metadata = manifest.metadata
+    required = {"source", "kind", "uti"}
+    uti = metadata.get("uti")
+    if (metadata.keys() not in (required, required | {"photos_creation_date"})
+            or metadata["source"] != "apple-photos"
+            or metadata["kind"] not in ("photo", "video")
+            or not isinstance(uti, str)
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,254}", uti) is None
+            or re.fullmatch(r"apple-photos:[0-9a-f]{64}", manifest.asset_id) is None
+            or len(manifest.resources) != 1):
+        raise SafetyError("Choose an export of a single original from the Photos exporter")
+
+    if "photos_creation_date" in metadata:
+        date = metadata["photos_creation_date"]
+        if (not isinstance(date, str)
+                or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", date) is None):
+            raise SafetyError("The Photos creation date must be a UTC timestamp")
+        try:
+            datetime.strptime(date, "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError as exc:
+            raise SafetyError("The Photos creation date is invalid") from exc
+
+    resource = manifest.resources[0]
+    if resource.role != "original" or resource.size == 0:
+        raise SafetyError("The Photos export is missing a full-quality original")
+    return manifest
+
+
 def archive_photos_export(folder: Path, store: ObjectStore) -> Manifest:
     """Verify and archive one original staged by the native Photos exporter."""
     with _open_folder(folder) as directory:
@@ -157,20 +199,14 @@ def archive_photos_export(folder: Path, store: ObjectStore) -> Manifest:
         folder_state = _fingerprint(os.fstat(directory))
         snapshots = {name: _source_fingerprint(directory, name) for name in ("manifest.json", "original")}
         with _open_source(directory, "manifest.json", snapshots["manifest.json"]) as source:
-            descriptor = source.read(MAX_MANIFEST_BYTES + 1)
-        if len(descriptor) > MAX_MANIFEST_BYTES:
+            descriptor = source.read(MAX_PHOTOS_DESCRIPTOR_BYTES + 1)
+        if len(descriptor) > MAX_PHOTOS_DESCRIPTOR_BYTES:
             raise SafetyError("The Photos export descriptor is too large")
-        manifest = Manifest.decode(descriptor)
-        if (manifest.metadata.get("source") != "apple-photos"
-                or manifest.metadata.get("kind") not in ("photo", "video")
-                or not manifest.asset_id.startswith("apple-photos:")
-                or len(manifest.resources) != 1):
-            raise SafetyError("Choose an export of a single original from the Photos exporter")
+        manifest = _decode_photos_descriptor(descriptor)
         resource = manifest.resources[0]
-        if resource.role != "original" or resource.size == 0:
-            raise SafetyError("The Photos export is missing a full-quality original")
         with _open_source(directory, "original", snapshots["original"]) as source:
-            if digest(source) != (resource.sha256, resource.size):
+            if (os.fstat(source.fileno()).st_size != resource.size
+                    or digest(source) != (resource.sha256, resource.size)):
                 raise SafetyError("The Photos export does not match its recorded checksum")
             source.seek(0)
             store.put_resource(resource, source)

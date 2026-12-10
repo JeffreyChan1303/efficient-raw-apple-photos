@@ -7,7 +7,7 @@ from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
 
-from archive_dashboard import create_server, demo_inventory
+from archive_dashboard import create_server, demo_inventory, inventory
 from efficient_raw_photos.model import Manifest, Resource
 from efficient_raw_photos.storage import ObjectStore
 
@@ -100,6 +100,70 @@ class DashboardTests(unittest.TestCase):
         self.assertIn(b"Viewing copies are optional.", body)
         self.assertNotIn(b"Coastline.mov", body)
         self.assertNotIn(b"Download viewing copy", body)
+
+    def test_photo_inventory_uses_export_metadata_and_original_resource_roles(self):
+        def manifest(name, uti, *, role="original", kind="photo"):
+            resource = Resource(sha256(name.encode()).hexdigest(), 1, name, role)
+            return Manifest(f"apple-photos:{name}", (resource,), {
+                "source": "apple-photos", "kind": kind, "uti": uti,
+            })
+
+        legacy = Resource(sha256(b"legacy").hexdigest(), 1, "Legacy.DNG", "original")
+        items = inventory((
+            manifest("Capture.HEIC", "public.heic"),
+            manifest("Capture.JPG", "public.jpeg"),
+            manifest("Capture", "public.png"),
+            manifest("Sidecar.HEIC", "public.heic", role="xmp"),
+            manifest("Wrong.HEIC", "public.heic", kind="video"),
+            Manifest("folder-export:legacy", (legacy,), {"source": "folder-export"}),
+        ))
+        self.assertEqual({item.resource.original_name: item.photo_extension for item in items}, {
+            "Capture.HEIC": ".heic", "Capture.JPG": ".jpg", "Capture": ".png", "Legacy.DNG": ".dng",
+        })
+
+    def test_archived_photo_can_be_checked_and_downloaded_but_has_no_video_preview(self):
+        archive_dir = self.viewing_dir / "archive"
+        archive_dir.mkdir()
+        data = b"full-quality photo original"
+        photo = Resource(sha256(data).hexdigest(), len(data), "Portrait.HEIC", "original")
+        photo_manifest = Manifest("apple-photos:portrait", (photo,), {
+            "source": "apple-photos", "kind": "photo", "uti": "public.heic",
+        })
+        video_data = b"test video original"
+        video = Resource(sha256(video_data).hexdigest(), len(video_data), "Recording.mov", "original")
+        with ObjectStore.in_staging_directory(archive_dir) as store:
+            store.put_resource(photo, io.BytesIO(data))
+            store.put_manifest(photo_manifest)
+            store.put_resource(video, io.BytesIO(video_data))
+            store.put_manifest(Manifest("demo:video", (video,), {}))
+        (self.viewing_dir / f"{photo.sha256}.mov").write_bytes(b"unrelated viewing file")
+        self.start_server(archive_dir=archive_dir, viewing_dir=self.viewing_dir)
+
+        _, _, page = self.get("/?collection=photos")
+        self.assertIn(b"1 of 1 photos", page)
+        self.assertIn(b"<h2>Portrait.HEIC</h2>", page)
+        self.assertIn(b"Archived photo original", page)
+        self.assertIn(b"Download verified original", page)
+        self.assertNotIn(b"Download viewing copy", page)
+        self.assertNotIn(b"Recording.mov", page)
+        self.assertNotIn(b"Portrait.HEIC", self.get("/?collection=without-viewing")[2])
+        self.assertNotIn(b"Portrait.HEIC", self.get("/?collection=videos")[2])
+        self.assertEqual(self.get(f"/viewing/{photo.sha256}.mov")[0], 404)
+        self.assertEqual(self.get(f"/download/{photo_manifest.identifier}:0")[0], 404)
+
+        origin = {"Origin": f"http://127.0.0.1:{self.server.server_port}"}
+        suffix = f"/{photo_manifest.identifier}:0"
+        status, _, body = self.request("POST", "/verify" + suffix, origin)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Portrait.HEIC matches the archive manifest", body)
+        status, headers, body = self.request("POST", "/restore" + suffix, origin)
+        self.assertEqual((status, body), (200, data))
+        self.assertIn("filename*=UTF-8''Portrait.HEIC", headers["Content-Disposition"])
+
+        (archive_dir / "objects" / photo.sha256).write_bytes(b"x" * len(data))
+        status, headers, _ = self.request("POST", "/restore" + suffix, origin)
+        self.assertEqual(status, 409)
+        self.assertNotIn("Content-Disposition", headers)
 
     def test_local_inventory_picks_up_a_new_archive_without_restarting(self):
         archive_dir = self.viewing_dir / "archive"

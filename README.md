@@ -4,10 +4,11 @@ Safety-first foundation for a personal macOS media archive. The intended system
 keeps small viewing copies in Apple Photos and untouched originals on an external
 HDD and S3 Glacier Deep Archive.
 
-**Status: manual pilot under development.** The pilot works from a folder
-selected by the user. Apple Photos access, iCloud sync checks, cloud deployment,
-and scheduled runs remain outside the pilot. Keep the source Photos items
-during testing. The application has no Photos deletion capability.
+**Status: manual pilot under development.** The participant pilot starts with
+exports in a folder selected by the user. An optional Mac exporter is available
+for developer testing with a disposable Photos library. Live Photos access,
+iCloud sync, cloud recovery, and scheduled runs still need validation. Keep
+the source Photos items during testing. The app does not delete Photos items.
 
 ## Run safely
 

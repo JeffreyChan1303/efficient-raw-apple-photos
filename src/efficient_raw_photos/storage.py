@@ -140,6 +140,29 @@ class ObjectStore:
         self.put("manifests", manifest.identifier + ".json", io.BytesIO(data),
                  manifest.identifier, len(data))
 
+    def read_manifest(self, identifier: str) -> Manifest:
+        """Read a single manifest by its full content address from this archive."""
+        name = identifier + ".json"
+        self._name(name)
+        directory = self._directory("manifests")
+        try:
+            return self._read_manifest_at(directory, name)
+        finally:
+            os.close(directory)
+
+    @staticmethod
+    def _read_manifest_at(directory: int, name: str) -> Manifest:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise SafetyError("Archive manifest is not a regular file")
+            data = source.read(MAX_MANIFEST_BYTES + 1)
+        if len(data) > MAX_MANIFEST_BYTES:
+            raise SafetyError("Archive manifest exceeds the bounded read limit")
+        if name != hashlib.sha256(data).hexdigest() + ".json":
+            raise SafetyError("Manifest content address mismatch")
+        return Manifest.decode(data)
+
     def iter_manifests(self) -> Iterator[Manifest]:
         """Read content-addressed manifests from the pinned archive directory."""
         try:
@@ -151,17 +174,7 @@ class ObjectStore:
                 if not name.endswith(".json"):
                     continue
                 self._name(name)
-                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                             dir_fd=directory)
-                with os.fdopen(fd, "rb") as source:
-                    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                        raise SafetyError("Archive manifest is not a regular file")
-                    data = source.read(MAX_MANIFEST_BYTES + 1)
-                if len(data) > MAX_MANIFEST_BYTES:
-                    raise SafetyError("Archive manifest exceeds the bounded read limit")
-                if name != hashlib.sha256(data).hexdigest() + ".json":
-                    raise SafetyError("Manifest content address mismatch")
-                yield Manifest.decode(data)
+                yield self._read_manifest_at(directory, name)
         finally:
             os.close(directory)
 

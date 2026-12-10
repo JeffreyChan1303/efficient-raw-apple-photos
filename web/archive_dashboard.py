@@ -1,4 +1,4 @@
-"""Private, read-only video archive browser."""
+"""Private, read-only media archive browser."""
 from __future__ import annotations
 
 import argparse
@@ -25,23 +25,47 @@ from efficient_raw_photos.s3 import S3Archive, UploadReceipt
 from efficient_raw_photos.storage import ObjectStore
 
 ROOT = Path(__file__).resolve().parent
+PHOTO_EXTENSIONS = frozenset({".dng", ".heic", ".heif", ".jpeg", ".jpg", ".png"})
+PHOTO_UTI_EXTENSIONS = {
+    "com.adobe.raw-image": ".dng",
+    "public.heic": ".heic",
+    "public.heif": ".heif",
+    "public.jpeg": ".jpg",
+    "public.png": ".png",
+}
 
 
 @dataclass(frozen=True)
-class Video:
+class ArchiveItem:
     manifest_id: str
     resource_index: int
     resource: Resource
     local_manifest: bool
     uploads: tuple[UploadReceipt, ...]
+    photo_extension: str | None = None
 
     @property
     def identifier(self) -> str:
         return f"{self.manifest_id}:{self.resource_index}"
 
 
+def _photo_extension(manifest: Manifest, resource: Resource, extension: str) -> str | None:
+    if resource.role != "original":
+        return None
+    if (manifest.metadata.get("source") == "apple-photos" and manifest.asset_id.startswith("apple-photos:")
+            and manifest.metadata.get("kind") == "photo"):
+        uti = manifest.metadata.get("uti")
+        if isinstance(uti, str) and uti in PHOTO_UTI_EXTENSIONS:
+            return PHOTO_UTI_EXTENSIONS[uti]
+        if extension in PHOTO_EXTENSIONS:
+            return extension
+    if manifest.metadata.get("source") == "folder-export" and extension == ".dng":
+        return extension
+    return None
+
+
 def inventory(manifests: Iterable[Manifest] = (),
-              records: Iterable[RecoveryRecord] = ()) -> tuple[Video, ...]:
+              records: Iterable[RecoveryRecord] = ()) -> tuple[ArchiveItem, ...]:
     copies = {manifest.identifier: manifest for manifest in manifests}
     all_manifests = dict(copies)
     receipts = {}
@@ -50,17 +74,19 @@ def inventory(manifests: Iterable[Manifest] = (),
         all_manifests[identifier] = record.manifest
         for upload in record.uploads:
             receipts.setdefault(identifier, {}).setdefault(upload.key, set()).add(upload)
-    videos = []
+    items = []
     for identifier, manifest in all_manifests.items():
         for index, resource in enumerate(manifest.resources):
-            if Path(resource.original_name).suffix.lower() in VIDEO_EXTENSIONS:
+            suffix = Path(resource.original_name).suffix.lower()
+            photo_extension = _photo_extension(manifest, resource, suffix)
+            if photo_extension or suffix in VIDEO_EXTENSIONS:
                 uploads = receipts.get(identifier, {}).get(resource.key, ())
-                videos.append(Video(identifier, index, resource, identifier in copies, tuple(sorted(
-                    uploads, key=lambda entry: (entry.bucket, entry.version_id)))))
-    return tuple(sorted(videos, key=lambda item: item.resource.original_name.casefold()))
+                items.append(ArchiveItem(identifier, index, resource, identifier in copies, tuple(sorted(
+                    uploads, key=lambda entry: (entry.bucket, entry.version_id))), photo_extension))
+    return tuple(sorted(items, key=lambda item: item.resource.original_name.casefold()))
 
 
-def demo_inventory() -> tuple[Video, ...]:
+def demo_inventory() -> tuple[ArchiveItem, ...]:
     originals = (
         ("Coastline.mov", 10_312_922_004), ("City at dusk.mov", 4_840_112_005),
         ("Weekend hike.mov", 738_199_311),
@@ -79,7 +105,9 @@ def demo_inventory() -> tuple[Video, ...]:
 
 
 COLLECTIONS = (
-    ("all", "All videos"),
+    ("all", "All media"),
+    ("videos", "Videos"),
+    ("photos", "Photos"),
     ("local", "Local archive"),
     ("s3", "S3 receipts"),
     ("viewing", "Viewing copies"),
@@ -124,20 +152,23 @@ def _local_original_status(archive_dir: Path, resource: Resource) -> tuple[str, 
     return "Local file found, checksum checked at download", True
 
 
-def _details(video: Video, viewing_size: int | None, original_status: str, can_restore: bool) -> str:
-    resource = video.resource
+def _details(item: ArchiveItem, viewing_size: int | None, original_status: str, can_restore: bool) -> str:
+    resource = item.resource
     name = escape(resource.original_name)
-    preview = (
-        f'<video controls preload="none" aria-label="Viewing copy of {name}" '
-        f'src="/viewing/{resource.sha256}.mov"></video>'
-        f'<div class="viewing-handoff"><a href="/download/{video.identifier}">Download viewing copy</a>'
-        '<details><summary>Check the copy on your iPhone</summary>'
-        '<ol><li>AirDrop the viewing copy and open it in Photos.</li>'
-        '<li>Play it and check the sound, orientation, capture date, and location where available.</li>'
-        '<li>Keep the original in Photos throughout the pilot.</li></ol></details></div>'
-        if viewing_size is not None
-        else '<p class="inspector-empty">No local viewing copy. Viewing copies are optional.</p>'
-    )
+    preview = '<p class="inspector-empty">No local viewing copy. Viewing copies are optional.</p>'
+    if item.photo_extension:
+        preview = '<p class="inspector-empty">Archived photo original</p>'
+        viewing_size = None
+    elif viewing_size is not None:
+        preview = (
+            f'<video controls preload="none" aria-label="Viewing copy of {name}" '
+            f'src="/viewing/{resource.sha256}.mov"></video>'
+            f'<div class="viewing-handoff"><a href="/download/{item.identifier}">Download viewing copy</a>'
+            '<details><summary>Check the copy on your iPhone</summary>'
+            '<ol><li>AirDrop the viewing copy and open it in Photos.</li>'
+            '<li>Play it and check the sound, orientation, capture date, and location where available.</li>'
+            '<li>Keep the original in Photos throughout the pilot.</li></ol></details></div>'
+        )
     viewing_details = ""
     if viewing_size is not None:
         viewing_details = f"<dt>Viewing copy size</dt><dd>{_size(viewing_size)}</dd>"
@@ -146,16 +177,16 @@ def _details(video: Video, viewing_size: int | None, original_status: str, can_r
             viewing_details += f"<dt>Potential space savings</dt><dd>{_size(difference)}</dd>"
     receipts = "".join(
         f"<li>{escape(upload.bucket)}<br><code>{escape(upload.version_id)}</code></li>"
-        for upload in video.uploads
+        for upload in item.uploads
     )
     storage = (
         f"<ul>{receipts}</ul><p>Receipts record uploads. A cloud restore checks whether the file can be recovered.</p>"
         if receipts else "<p>No S3 receipt found.</p>"
     )
     recovery = (
-        f'<form class="viewing-handoff" method="post" action="/restore/{video.identifier}">'
+        f'<form class="viewing-handoff" method="post" action="/restore/{item.identifier}">'
         '<button type="submit">Download verified original</button>'
-        f' <button type="submit" formaction="/verify/{video.identifier}">Check checksum</button>'
+        f' <button type="submit" formaction="/verify/{item.identifier}">Check checksum</button>'
         '<p>Both actions check the full local file. A checksum check needs no extra copy.</p></form>'
         if can_restore else ""
     )
@@ -165,28 +196,31 @@ def _details(video: Video, viewing_size: int | None, original_status: str, can_r
       {viewing_details}
       <dt>Local original</dt><dd>{original_status}</dd>
       <dt>Original SHA-256</dt><dd><code>{resource.sha256}</code></dd>
-      <dt>Manifest</dt><dd><code>{video.manifest_id}</code></dd>
-      <dt>Resource index</dt><dd>{video.resource_index}</dd>
+      <dt>Manifest</dt><dd><code>{item.manifest_id}</code></dd>
+      <dt>Resource index</dt><dd>{item.resource_index}</dd>
     </dl>{recovery}
     <h3>Recorded S3 versions</h3>{storage}"""
 
 
-def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dict[str, int], *,
+def render(items: tuple[ArchiveItem, ...], query: str, demo: bool, viewing_sizes: dict[str, int], *,
            collection: str = "all", sort: str = "name", descending: bool = False,
            selected_id: str = "", inspect_original: Callable[[Resource], tuple[str, bool]] | None = None) -> str:
     filters = {
         "all": lambda _: True,
+        "videos": lambda item: not item.photo_extension,
+        "photos": lambda item: bool(item.photo_extension),
         "local": lambda item: item.local_manifest,
         "s3": lambda item: bool(item.uploads),
-        "viewing": lambda item: item.resource.sha256 in viewing_sizes,
-        "without-viewing": lambda item: item.local_manifest and item.resource.sha256 not in viewing_sizes,
+        "viewing": lambda item: not item.photo_extension and item.resource.sha256 in viewing_sizes,
+        "without-viewing": lambda item: not item.photo_extension and item.local_manifest
+        and item.resource.sha256 not in viewing_sizes,
     }
     collection = collection if collection in filters else "all"
     sort = sort if sort in SORT_KEYS else "name"
     direction = "desc" if descending else "asc"
     visible = sorted(
-        (video for video in videos if filters[collection](video)
-         and query.casefold() in video.resource.original_name.casefold()),
+        (item for item in items if filters[collection](item)
+         and query.casefold() in item.resource.original_name.casefold()),
         key=SORT_KEYS[sort], reverse=descending,
     )
     selected = next((item for item in visible if item.identifier == selected_id),
@@ -201,7 +235,7 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
     navigation = []
     for key, label in COLLECTIONS:
         current = ' aria-current="page"' if key == collection else ''
-        count = sum(filters[key](item) for item in videos)
+        count = sum(filters[key](item) for item in items)
         navigation.append(f'<a href="{link(collection=key, selected="")}"{current}>'
                           f'{label}<span>{count}</span></a>')
     headings = []
@@ -211,18 +245,26 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
         headings.append(f'<th scope="col"{order}><a href="{link(sort=key, direction=target_direction)}">'
                         f'{label}</a></th>')
     rows = []
-    for video in visible:
-        resource = video.resource
-        current = ' aria-current="true"' if video == selected else ''
-        recorded = "Recorded" if video.uploads else "No receipt"
+    for item in visible:
+        resource = item.resource
+        current = ' aria-current="true"' if item == selected else ''
+        recorded = "Recorded" if item.uploads else "No receipt"
+        icon = "▧" if item.photo_extension else "▷"
         rows.append(
-            f'<tr><td><a class="file-link" href="{link(selected=video.identifier)}"{current}>'
-            f'<span class="file-icon" aria-hidden="true">▷</span>{escape(resource.original_name)}</a>'
+            f'<tr><td><a class="file-link" href="{link(selected=item.identifier)}"{current}>'
+            f'<span class="file-icon" aria-hidden="true">{icon}</span>{escape(resource.original_name)}</a>'
             f'</td><td>{_size(resource.size)}</td><td>{recorded}</td></tr>'
         )
-    body = "".join(rows) or '<tr><td colspan="3">No videos match your search.</td></tr>'
+    photo_count = sum(filters["photos"](item) for item in items)
+    if collection == "photos":
+        item_label, total = "photos", photo_count
+    elif collection in ("videos", "viewing", "without-viewing") or not photo_count:
+        item_label, total = "videos", len(items) - photo_count
+    else:
+        item_label, total = "items", len(items)
+    body = "".join(rows) or f'<tr><td colspan="3">No {item_label} match your search.</td></tr>'
     label = "Sample inventory" if demo else "Private archive"
-    details = "<p>Select a video to see its details.</p>"
+    details = "<p>Select an item to see its details.</p>"
     if selected:
         status, can_restore = "No local manifest found", False
         if selected.local_manifest:
@@ -233,37 +275,37 @@ def render(videos: tuple[Video, ...], query: str, demo: bool, viewing_sizes: dic
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Video archive | Photos Archive</title><link rel="stylesheet" href="/styles.css"></head>
+<title>Media archive | Photos Archive</title><link rel="stylesheet" href="/styles.css"></head>
 <body><header class="masthead"><div class="shell masthead-inner">
 <a href="/" class="wordmark"><span class="brand-mark" aria-hidden="true"></span>Photos Archive</a>
 <span class="nav-link">{label}</span></div></header>
 <main class="shell library">
 <div class="library-toolbar">
-<h1>Video archive</h1>
+<h1>Media archive</h1>
 <form class="archive-search" action="/" method="get">
 <input type="hidden" name="collection" value="{collection}">
 <input type="hidden" name="sort" value="{sort}">
 <input type="hidden" name="direction" value="{direction}">
 <div class="signup-fields"><input id="query" name="q" value="{escape(query)}"
-  aria-label="Search videos" placeholder="Search videos" type="search">
+  aria-label="Search archive" placeholder="Search archive" type="search">
 <button type="submit">Search</button></div>
 </form>
 </div>
 <div class="archive-window">
-<nav class="archive-sidebar" aria-label="Video collections">{"".join(navigation)}</nav>
-<section class="archive-list" aria-label="Videos">
-<div class="video-info">{len(rows)} of {len(videos)} videos</div>
+<nav class="archive-sidebar" aria-label="Archive collections">{"".join(navigation)}</nav>
+<section class="archive-list" aria-label="Archived items">
+<div class="video-info">{len(rows)} of {total} {item_label}</div>
 <div class="archive-table-wrap"><table class="archive-table">
 <thead><tr>{"".join(headings)}</tr></thead><tbody>{body}</tbody>
 </table></div></section>
-<aside class="archive-inspector" aria-label="Selected video details">{details}</aside>
+<aside class="archive-inspector" aria-label="Selected item details">{details}</aside>
 </div>
 </main></body></html>"""
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, load_videos, demo, viewing_dir, archive_dir, restore_lock, **kwargs):
-        self.load_videos, self.demo, self.viewing_dir = load_videos, demo, viewing_dir
+    def __init__(self, *args, load_inventory, demo, viewing_dir, archive_dir, restore_lock, **kwargs):
+        self.load_inventory, self.demo, self.viewing_dir = load_inventory, demo, viewing_dir
         self.archive_dir, self.restore_lock = archive_dir, restore_lock
         super().__init__(*args, **kwargs)
 
@@ -284,7 +326,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def original_result(self, status: int, title: str, guidance: str, identifier: str | None = None):
         link = "/?" + urlencode({"selected": identifier}) if identifier else "/"
-        label = "Return to selected video" if identifier else "Return to archive"
+        label = "Return to selected item" if identifier else "Return to archive"
         page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -304,10 +346,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.respond((ROOT / "styles.css").read_bytes(), "text/css; charset=utf-8")
             return
         try:
-            videos = self.load_videos()
+            items = self.load_inventory()
         except (OSError, SafetyError):
             self.send_error(503, "Unable to read the local archive")
             return
+        videos = tuple(item for item in items if not item.photo_extension)
         ids = {video.resource.sha256 for video in videos}
         if request.path == "/":
             params = parse_qs(request.query)
@@ -319,7 +362,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     if size is not None:
                         viewing_sizes[identifier] = size
             page = render(
-                videos, query, self.demo, viewing_sizes,
+                items, query, self.demo, viewing_sizes,
                 collection=params.get("collection", ["all"])[0],
                 sort=params.get("sort", ["name"])[0],
                 descending=params.get("direction", ["asc"])[0] == "desc",
@@ -366,22 +409,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         with ExitStack() as cleanup:
             try:
                 with ObjectStore.in_staging_directory(self.archive_dir) as store:
-                    videos = inventory(store.iter_manifests())
-                    video = next((item for item in videos if item.identifier == identifier), None)
-                    if video is None:
+                    items = inventory(store.iter_manifests())
+                    original = next((item for item in items if item.identifier == identifier), None)
+                    if original is None:
                         self.original_result(404, "Archive record unavailable",
-                                             "Check that the archive drive is connected and reopen the video.")
+                                             "Check that the archive drive is connected and reopen the item.")
                         return
                     if not download:
-                        store.verify(video.resource)
+                        store.verify(original.resource)
                         self.original_result(200, "Local original verified",
-                                             f"{video.resource.original_name} matches the archive manifest. "
-                                             f"Checked {_size(video.resource.size)} against its SHA-256 checksum.",
+                                             f"{original.resource.original_name} matches the archive manifest. "
+                                             f"Checked {_size(original.resource.size)} against its SHA-256 checksum.",
                                              identifier)
                         return
                     directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="photos-archive-restore-"))
                     destination = Path(directory) / "original"
-                    store.restore(video.resource, destination)
+                    store.restore(original.resource, destination)
                 stream = destination.open("rb")
             except FileNotFoundError:
                 self.original_result(404, "Local original unavailable",
@@ -400,11 +443,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             with stream:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Length", str(video.resource.size))
+                self.send_header("Content-Length", str(original.resource.size))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "no-store")
-                name = video.resource.original_name
-                fallback = "original" + Path(name).suffix.lower()
+                name = original.resource.original_name
+                suffix = Path(name).suffix.lower()
+                fallback = "original" + (original.photo_extension or suffix)
+                if not suffix and original.photo_extension:
+                    name += original.photo_extension
                 self.send_header("Content-Disposition",
                                  f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}")
                 self.end_headers()
@@ -468,16 +514,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 pass
 
 
-def create_server(port, videos=(), *, demo=False, viewing_dir=None, archive_dir=None, records=()):
-    initial_videos = inventory(records=records) if records else videos
+def create_server(port, items=(), *, demo=False, viewing_dir=None, archive_dir=None, records=()):
+    initial_inventory = inventory(records=records) if records else items
 
-    def load_videos():
+    def load_inventory():
         if archive_dir is None:
-            return initial_videos
+            return initial_inventory
         with ObjectStore.in_staging_directory(archive_dir) as store:
             return inventory(store.iter_manifests(), records)
 
-    handler = partial(DashboardHandler, load_videos=load_videos, demo=demo, viewing_dir=viewing_dir,
+    handler = partial(DashboardHandler, load_inventory=load_inventory, demo=demo, viewing_dir=viewing_dir,
                       archive_dir=archive_dir, restore_lock=Lock())
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
@@ -512,8 +558,8 @@ def main():
         with boto3.Session(profile_name=args.aws_profile).client("s3") as client:
             archive = S3Archive(client, args.s3_bucket, args.s3_owner, approved=True)
             records = tuple(discover_recovery_records(archive))
-    videos = demo_inventory() if args.demo else ()
-    with create_server(args.port, videos, demo=args.demo, viewing_dir=args.viewing_dir,
+    items = demo_inventory() if args.demo else ()
+    with create_server(args.port, items, demo=args.demo, viewing_dir=args.viewing_dir,
                        archive_dir=args.archive_dir, records=records) as server:
         print(f"Private dashboard: http://127.0.0.1:{server.server_port}", flush=True)
         try:

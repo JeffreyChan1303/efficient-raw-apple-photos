@@ -127,7 +127,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     video_output.add_argument("--viewing-dir", type=Path, help="Write a manifest-linked copy for the dashboard")
     video_output.add_argument("--archive-only", action="store_true",
                               help="With archive-video, archive and verify the original without transcoding")
-    parser.add_argument("--manifest", type=Path, help="Content-addressed archive manifest")
+    manifest_ref = parser.add_mutually_exclusive_group()
+    manifest_ref.add_argument("--manifest", type=Path, help="Path to a content-addressed archive manifest")
+    manifest_ref.add_argument("--manifest-id", help="With restore-local, read the manifest by its full ID from the selected archive")
     parser.add_argument("--all", action="store_true", help="Check all archived manifests for scrub-local")
     parser.add_argument("--resource-index", type=int, help="Zero-based resource in the manifest")
     parser.add_argument("--destination", type=Path, help="New output file for a restore or viewing copy")
@@ -146,6 +148,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("cloud operations require --s3-bucket, --s3-owner and --approve-aws")
     if not cloud and any((args.s3_bucket, args.s3_owner, args.aws_profile, args.approve_aws)):
         parser.error("S3 options require replicate-cloud or restore-cloud")
+    if args.manifest_id is not None and args.command != "restore-local":
+        parser.error("--manifest-id requires restore-local")
     if args.restore_journal is not None and args.command not in ("restore-local", "restore-cloud"):
         parser.error("--restore-journal requires a restore command")
     if args.upload_journal is not None and args.command != "replicate-cloud":
@@ -336,16 +340,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if status in ("restored-from-s3", "verified-existing"):
                 result["bytes_verified"] = resource.size
         elif args.command == "restore-local":
-            if args.manifest is None or args.resource_index is None or args.destination is None:
-                parser.error("restore-local requires manifest, resource index and destination")
+            if ((args.manifest is None and args.manifest_id is None) or args.resource_index is None
+                    or args.destination is None):
+                parser.error("restore-local requires --manifest or --manifest-id, resource index and destination")
             if args.staging_dir is None and not (config.mount_path and config.volume_uuid):
                 parser.error("restore-local requires a configured volume or --staging-dir")
-            manifest = _load_manifest(args.manifest)
-            if not 0 <= args.resource_index < len(manifest.resources):
-                raise SafetyError("Manifest resource index out of range")
-            resource = manifest.resources[args.resource_index]
-            result = {"event": "local_restore_verified", "bytes_verified": resource.size}
+            manifest = _load_manifest(args.manifest) if args.manifest is not None else None
             with _open_local_store(config, args.staging_dir) as store:
+                if manifest is None:
+                    manifest = store.read_manifest(args.manifest_id)
+                if not 0 <= args.resource_index < len(manifest.resources):
+                    raise SafetyError("Manifest resource index out of range")
+                resource = manifest.resources[args.resource_index]
+                result = {"event": "local_restore_verified", "bytes_verified": resource.size}
                 if args.restore_journal is None:
                     store.restore(resource, args.destination)
                 else:
