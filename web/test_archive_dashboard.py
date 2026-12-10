@@ -130,10 +130,19 @@ class DashboardTests(unittest.TestCase):
             store.put_manifest(manifest)
         self.start_server(archive_dir=archive_dir)
         original_url = f"/restore/{manifest.identifier}:0"
+        verify_url = f"/verify/{manifest.identifier}:0"
         origin = {"Origin": f"http://127.0.0.1:{self.server.server_port}"}
         inspector = self.get("/")[2]
         self.assertIn(b"Local file found, checksum checked at download", inspector)
         self.assertIn(b"Download verified original", inspector)
+        self.assertIn(b"Check checksum", inspector)
+        self.assertEqual(self.get(verify_url)[0], 404)
+        self.assertEqual(self.request("POST", verify_url, {"Origin": "https://other.test"})[0], 403)
+        status, headers, body = self.request("POST", verify_url, origin)
+        self.assertEqual(status, 200)
+        self.assertNotIn("Content-Disposition", headers)
+        self.assertIn(b"Local original verified", body)
+        self.assertIn(b"Checked 23 bytes against its SHA-256 checksum.", body)
         self.assertEqual(self.get(original_url)[0], 404)
         self.assertEqual(self.request("POST", original_url)[0], 403)
         self.assertEqual(self.request("POST", original_url, {"Origin": "https://other.test"})[0], 403)
@@ -148,6 +157,10 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("Content-Disposition", headers)
         self.assertIn(b"If you have another backup, recover the original from that copy.", body)
         self.assertIn(f'href="/?selected={manifest.identifier}%3A0"'.encode(), body)
+        status, headers, body = self.request("POST", verify_url, origin)
+        self.assertEqual(status, 409)
+        self.assertNotIn("Content-Disposition", headers)
+        self.assertNotIn(b"Local original verified", body)
 
         archived_object.write_bytes(b"truncated")
         inspector = self.get("/")[2]

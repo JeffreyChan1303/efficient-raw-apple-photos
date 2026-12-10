@@ -70,5 +70,8 @@ the full-quality file after checking the archived bytes against the manifest.
 It prepares one download at a time, using temporary disk space on the Mac equal
 to the original’s size in addition to space for the browser download. For a
 direct restore to a chosen drive or to retrieve an S3-only original, use the CLI.
+Use **Check checksum** to read and verify a local original in place. The
+result covers the selected original at the time of the check. It does not
+create a download, allocate a second copy, or verify any S3 backup.
 The dashboard does not expose credentials, archives, or viewing files to the
 landing page.

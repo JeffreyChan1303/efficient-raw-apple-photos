@@ -155,7 +155,8 @@ def _details(video: Video, viewing_size: int | None, original_status: str, can_r
     recovery = (
         f'<form class="viewing-handoff" method="post" action="/restore/{video.identifier}">'
         '<button type="submit">Download verified original</button>'
-        '<p>The Mac checks the full file before the download starts. Large videos may take a moment.</p></form>'
+        f' <button type="submit" formaction="/verify/{video.identifier}">Check checksum</button>'
+        '<p>Both actions check the full local file. A checksum check needs no extra copy.</p></form>'
         if can_restore else ""
     )
     return f"""<h2>{name}</h2>
@@ -281,7 +282,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def restore_error(self, status: int, title: str, guidance: str, identifier: str | None = None):
+    def original_result(self, status: int, title: str, guidance: str, identifier: str | None = None):
         link = "/?" + urlencode({"selected": identifier}) if identifier else "/"
         label = "Return to selected video" if identifier else "Return to archive"
         page = f"""<!doctype html>
@@ -347,45 +348,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != host or self.headers.get("Origin") != f"http://{host}":
             self.send_error(403)
             return
-        match = re.fullmatch(r"/restore/([a-f0-9]{64}:[0-9]+)", self.path)
+        match = re.fullmatch(r"/(restore|verify)/([a-f0-9]{64}:[0-9]+)", self.path)
         if not match or self.archive_dir is None or self.demo:
             self.send_error(404)
             return
+        action, identifier = match.groups()
         if not self.restore_lock.acquire(blocking=False):
-            self.restore_error(503, "A local restore is already running",
-                               "Wait for the other download to finish, then try again.", match[1])
+            self.original_result(503, "A local archive operation is already running",
+                                 "Wait for the current check or download to finish, then try again.", identifier)
             return
         try:
-            self.restore_attachment(match[1])
+            self.check_local_original(identifier, download=action == "restore")
         finally:
             self.restore_lock.release()
 
-    def restore_attachment(self, identifier: str):
+    def check_local_original(self, identifier: str, *, download: bool):
         with ExitStack() as cleanup:
             try:
                 with ObjectStore.in_staging_directory(self.archive_dir) as store:
                     videos = inventory(store.iter_manifests())
                     video = next((item for item in videos if item.identifier == identifier), None)
                     if video is None:
-                        self.restore_error(404, "Archive record unavailable",
-                                           "Check that the archive drive is connected and reopen the video.")
+                        self.original_result(404, "Archive record unavailable",
+                                             "Check that the archive drive is connected and reopen the video.")
+                        return
+                    if not download:
+                        store.verify(video.resource)
+                        self.original_result(200, "Local original verified",
+                                             f"{video.resource.original_name} matches the archive manifest. "
+                                             f"Checked {_size(video.resource.size)} against its SHA-256 checksum.",
+                                             identifier)
                         return
                     directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="photos-archive-restore-"))
                     destination = Path(directory) / "original"
                     store.restore(video.resource, destination)
                 stream = destination.open("rb")
             except FileNotFoundError:
-                self.restore_error(404, "Local original unavailable",
-                                   "Reconnect the archive drive or recover from another backup.", identifier)
+                self.original_result(404, "Local original unavailable",
+                                     "Reconnect the archive drive or recover from another backup.", identifier)
                 return
             except SafetyError:
-                self.restore_error(409, "The local original did not pass verification",
-                                   "If you have another backup, recover the original from that copy.", identifier)
+                self.original_result(409, "The local original did not pass verification",
+                                     "If you have another backup, recover the original from that copy.", identifier)
                 return
             except OSError:
-                self.restore_error(503, "Unable to prepare the local original",
-                                   "Check that the archive drive is connected and the Mac has enough free space.",
-                                   identifier)
+                guidance = "Check that the archive drive is connected."
+                if download:
+                    guidance += " Check that the Mac has enough free space for the download."
+                self.original_result(503, "Unable to read the local original", guidance, identifier)
                 return
             with stream:
                 self.send_response(200)
