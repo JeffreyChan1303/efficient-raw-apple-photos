@@ -369,7 +369,16 @@ h1 {
 .pricing-comparison th:first-child { text-align: left; }
 .pricing-comparison p { margin-bottom: 0; color: var(--subtle); font-size: .92rem; }
 .pricing-sources { margin-top: 1.2rem; }
+.icloud-example { margin-block: 1.3rem; padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid #cbd9cc; border-radius: .8rem; background: #eaf0e8; }
+.icloud-example h3 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.65rem); letter-spacing: -.035em; }
+.icloud-example p { max-width: 76ch; margin: .7rem 0 0; color: var(--subtle); line-height: 1.6; }
+.icloud-costs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: 1rem 0; }
+.icloud-costs div { padding: .8rem; border-radius: .45rem; background: #fff; }
+.icloud-costs dt { font-size: .9rem; }
+.icloud-costs dd { margin: .12rem 0 0; font-size: 1.45rem; font-weight: 700; letter-spacing: -.04em; }
+.icloud-sources a { text-underline-offset: .15em; }
 @media (max-width: 50rem) { .pricing-grid { grid-template-columns: 1fr; } }
+@media (max-width: 36rem) { .icloud-costs { grid-template-columns: 1fr; } }
 .demo-calculator {
   display: grid;
   grid-template-columns: 1fr 1fr;
